@@ -59,7 +59,7 @@ func (s *Server) githubPRsReport() githubprs.Report {
 		return githubprs.Report{Enabled: cfg.Enabled, AutoStatus: cfg.AutoStatus, Bubbles: map[string]githubprs.BubblePRs{}}
 	}
 	keep := map[string]bool{}
-	for _, b := range s.bubbleMgr.ListBubbles() {
+	for _, b := range s.bubbleMgr.SnapshotBubbles() {
 		keep[b.ID] = true
 	}
 	r := s.githubStore.Report(keep)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -273,15 +274,10 @@ type fakeBubbles struct {
 	workspaces []bubble.WorkspaceInfo
 }
 
-func (f *fakeBubbles) ListBubbles() []*bubble.Bubble {
+func (f *fakeBubbles) SnapshotBubbles() []bubble.Bubble {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]*bubble.Bubble, len(f.bubbles))
-	for i := range f.bubbles {
-		b := f.bubbles[i]
-		out[i] = &b
-	}
-	return out
+	return append([]bubble.Bubble(nil), f.bubbles...)
 }
 
 func (f *fakeBubbles) ListWorkspaces() []bubble.WorkspaceInfo {
@@ -805,6 +801,9 @@ func (f runnerFunc) Run(ctx context.Context, args []string) ([]byte, []byte, err
 	return f(ctx, args)
 }
 
+// The real bubble.Manager is a BubbleSource: the poller reads value copies taken under its lock.
+var _ BubbleSource = (*bubble.Manager)(nil)
+
 func TestStoreKeepsStateInMemoryWhenTheWriteFails(t *testing.T) {
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "not-a-dir")
@@ -880,5 +879,79 @@ func TestPollerPerCallTimeoutSkipsOnlyThatRepo(t *testing.T) {
 	}
 	if !strings.Contains(f.store.Report(nil).LastError, "acme/slow") {
 		t.Errorf("lastError = %q", f.store.Report(nil).LastError)
+	}
+}
+
+// TestPollerWithRealManagerUnderConcurrentUpdates runs polls against a real bubble.Manager while
+// statuses change. It is meant for "go test -race": the poller must only read copies.
+func TestPollerWithRealManagerUnderConcurrentUpdates(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	if err := os.MkdirAll(repo, 0755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		full := append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"}, args...)
+		cmd := exec.Command("git", full...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("git is needed for this test: %v %s", err, out)
+		}
+	}
+	git("init")
+	git("checkout", "-B", "main")
+	git("commit", "--allow-empty", "-m", "init")
+	git("worktree", "add", "-b", "feature/demo", filepath.Join(dir, "wt-demo"))
+	data := filepath.Join(dir, "data")
+	if err := os.MkdirAll(data, 0755); err != nil {
+		t.Fatal(err)
+	}
+	ws := fmt.Sprintf(`[{"id":"demo","name":"Demo","type":"demo","basePath":%q,"defaultBase":"main","repoUrl":"https://github.com/acme/widgets.git"}]`, repo)
+	if err := os.WriteFile(filepath.Join(data, "workspaces.json"), []byte(ws), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mgr := bubble.NewManager(data)
+	const id = "demo-wt-demo"
+	if _, ok := mgr.GetBubble(id); !ok {
+		t.Fatalf("bubble %s not discovered", id)
+	}
+
+	gh := newFakeGH()
+	gh.set("acme/widgets", "feature/demo", PR{Number: 78, State: StateOpen})
+	p := NewPoller(Options{
+		Store:   OpenStore(filepath.Join(data, "github_prs.json")),
+		Bubbles: mgr,
+		Config:  func() Config { return Config{Enabled: true, AutoStatus: true} },
+		Runner:  gh,
+		MinGap:  -1,
+		Logf:    func(string, ...any) {},
+	})
+	defer p.Stop()
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		statuses := []string{"in_progress", "queued", "review"}
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			s := statuses[i%len(statuses)]
+			_ = mgr.UpdateBubbleMetadata(id, nil, nil, &s)
+		}
+	}()
+	for i := 0; i < 20; i++ {
+		if _, err := p.Poll(context.Background()); err != nil {
+			t.Fatalf("poll %d: %v", i, err)
+		}
+	}
+	close(stop)
+	<-done
+	if gh.callCount() != 20 {
+		t.Fatalf("gh calls = %d, want 20", gh.callCount())
 	}
 }

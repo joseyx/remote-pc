@@ -44,9 +44,10 @@ type Config struct {
 	AutoStatus bool
 }
 
-// BubbleSource is the part of bubble.Manager the poller uses.
+// BubbleSource is the part of bubble.Manager the poller uses. SnapshotBubbles must return copies
+// taken under the manager's lock: the poller reads them while statuses keep changing.
 type BubbleSource interface {
-	ListBubbles() []*bubble.Bubble
+	SnapshotBubbles() []bubble.Bubble
 	ListWorkspaces() []bubble.WorkspaceInfo
 	UpdateBubbleMetadata(id string, priority *string, customRank *int, taskStatus *string) error
 }
@@ -275,7 +276,7 @@ func (p *Poller) poll(ctx context.Context) (PollResult, error) {
 
 	start := p.opts.Now()
 	prev := p.opts.Store.snapshot()
-	targets := collectTargets(p.opts.Bubbles.ListBubbles(), p.opts.Bubbles.ListWorkspaces())
+	targets := collectTargets(p.opts.Bubbles.SnapshotBubbles(), p.opts.Bubbles.ListWorkspaces())
 
 	next := storeState{
 		Version:     storeVersion,
@@ -361,14 +362,11 @@ func (p *Poller) poll(ctx context.Context) (PollResult, error) {
 // and returns the IDs of every bubble that still exists. Statuses are read again here, after the
 // gh calls, so a change made meanwhile is not overwritten with a stale value.
 func (p *Poller) applyStatuses(cfg Config, fresh map[string]BubblePRs, applied map[string]string, res *PollResult) map[string]bool {
-	current := p.opts.Bubbles.ListBubbles()
+	current := p.opts.Bubbles.SnapshotBubbles()
 	existing := make(map[string]bool, len(current))
 	type state struct{ name, status string }
 	byID := make(map[string]state, len(current))
 	for _, b := range current {
-		if b == nil {
-			continue
-		}
 		existing[b.ID] = true
 		byID[b.ID] = state{name: b.Name, status: b.TaskStatus}
 	}
@@ -486,16 +484,13 @@ func (p *Poller) runGH(ctx context.Context, args []string) ([]byte, []byte, erro
 // collectTargets groups the bubbles to look up by GitHub repository (one gh call per repository,
 // even when several workspaces share it). Bubbles of non-GitHub workspaces and bubbles on a base
 // or long-lived branch are left out.
-func collectTargets(bubbles []*bubble.Bubble, workspaces []bubble.WorkspaceInfo) []*repoTarget {
+func collectTargets(bubbles []bubble.Bubble, workspaces []bubble.WorkspaceInfo) []*repoTarget {
 	wsByType := make(map[bubble.WorkspaceType]bubble.WorkspaceInfo, len(workspaces))
 	for _, ws := range workspaces {
 		wsByType[ws.Type] = ws
 	}
 	byRepo := map[string]*repoTarget{}
 	for _, b := range bubbles {
-		if b == nil {
-			continue
-		}
 		ws, ok := wsByType[b.Workspace]
 		if !ok {
 			continue
