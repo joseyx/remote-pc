@@ -1,0 +1,187 @@
+package updater
+
+import (
+	"archive/zip"
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// blockBackup leaves at path something that can be neither removed nor replaced, like a backup
+// that a process started two versions ago is still running from (Windows does not delete or
+// replace a mapped executable). A non-empty directory behaves the same on every platform.
+func blockBackup(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(path, "keep"), "x")
+}
+
+func names(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestMoveAside(t *testing.T) {
+	t.Run("without a previous backup", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "orbit.exe")
+		writeFile(t, exe, "current")
+		backup, err := moveAside(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if backup != exe+".old" || readFile(t, backup) != "current" {
+			t.Errorf("backup = %s", backup)
+		}
+		if _, err := os.Stat(exe); !os.IsNotExist(err) {
+			t.Errorf("the executable must be moved away (stat err %v)", err)
+		}
+	})
+
+	t.Run("a free previous backup is replaced", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "orbit.exe")
+		writeFile(t, exe, "current")
+		writeFile(t, exe+".old", "previous")
+		backup, err := moveAside(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if backup != exe+".old" || readFile(t, backup) != "current" {
+			t.Errorf("backup = %s with %q", backup, readFile(t, backup))
+		}
+	})
+
+	t.Run("a backup still in use gets a unique name", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "orbit.exe")
+		writeFile(t, exe, "current")
+		blockBackup(t, exe+".old")
+		backup, err := moveAside(exe)
+		if err != nil {
+			t.Fatalf("moveAside: %v", err)
+		}
+		base := filepath.Base(backup)
+		if backup == exe+".old" || !strings.HasPrefix(base, "orbit.exe.") || !strings.HasSuffix(base, ".old") {
+			t.Errorf("backup = %s, want a unique orbit.exe.*.old", base)
+		}
+		if readFile(t, backup) != "current" {
+			t.Errorf("backup content = %q", readFile(t, backup))
+		}
+		if readFile(t, filepath.Join(exe+".old", "keep")) != "x" {
+			t.Error("the blocked backup must be left alone")
+		}
+	})
+}
+
+// On Windows a file open without FILE_SHARE_DELETE cannot be removed or replaced: the same
+// failure as a backup that an old terminal or MCP process is still running from.
+func TestMoveAsideWithAnOpenBackupOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "orbit.exe")
+	writeFile(t, exe, "current")
+	writeFile(t, exe+".old", "two versions ago")
+	f, err := os.Open(exe + ".old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	backup, err := moveAside(exe)
+	if err != nil {
+		t.Fatalf("moveAside: %v", err)
+	}
+	if backup == exe+".old" || readFile(t, backup) != "current" {
+		t.Errorf("backup = %s", backup)
+	}
+}
+
+func zipWith(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// The reported failure: the previous update left orbit.exe.old, and terminals opened before it
+// still run from that file, so the next update could not move orbit.exe aside.
+func TestApplyWindowsUpdateWithABackupInUse(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "orbit.exe")
+	writeFile(t, exe, "1.11")
+	blockBackup(t, exe+".old")
+
+	if err := applyWindowsUpdate(exe, dir, zipWith(t, map[string]string{"orbit.exe": "1.12"})); err != nil {
+		t.Fatalf("applyWindowsUpdate: %v", err)
+	}
+	if got := readFile(t, exe); got != "1.12" {
+		t.Errorf("orbit.exe = %q, want the new version", got)
+	}
+}
+
+func TestCleanOldBinaries(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "orbit.exe")
+	writeFile(t, exe, "running")
+	for _, n := range []string{
+		"orbit.exe.old", "orbit.exe.123456.old", "orbit.exe.20261109155045.old",
+		"remotepc-server.exe", "remotepc-server.exe.old", "remotepc-server.exe.987.old",
+		"orbit.old5.exe", "orbit.log", "notes.old",
+	} {
+		writeFile(t, filepath.Join(dir, n), n)
+	}
+	blockBackup(t, filepath.Join(dir, "orbit.exe.777.old")) // still in use: skipped silently
+
+	CleanOldBinaries(exe)
+
+	want := []string{"notes.old", "orbit.exe", "orbit.exe.777.old", "orbit.log", "orbit.old5.exe", "remotepc-server.exe"}
+	if got := names(t, dir); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("left after cleanup:\n got %v\nwant %v", got, want)
+	}
+}

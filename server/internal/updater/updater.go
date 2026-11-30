@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -207,10 +208,9 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 		return fmt.Errorf("archive does not contain orbit.exe")
 	}
 
-	// On Windows, rename running executable to .old
-	oldExe := exePath + ".old"
-	_ = os.Remove(oldExe)
-	if err := os.Rename(exePath, oldExe); err != nil {
+	// On Windows a running executable can be renamed but not overwritten: move it aside first.
+	oldExe, err := moveAside(exePath)
+	if err != nil {
 		return fmt.Errorf("failed to move current executable (permission denied?): %w", err)
 	}
 
@@ -224,9 +224,7 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 	// Also update remotepc-server.exe if present
 	remotepcPath := filepath.Join(exeDir, "remotepc-server.exe")
 	if _, err := os.Stat(remotepcPath); err == nil {
-		oldRemotePC := remotepcPath + ".old"
-		_ = os.Remove(oldRemotePC)
-		if err := os.Rename(remotepcPath, oldRemotePC); err == nil {
+		if _, err := moveAside(remotepcPath); err == nil {
 			if len(remotepcBinary) > 0 {
 				_ = os.WriteFile(remotepcPath, remotepcBinary, 0755)
 			} else {
@@ -315,14 +313,60 @@ func applyUnixUpdate(exePath, exeDir string, tarGzData []byte) error {
 	return nil
 }
 
-// CleanOldBinaries removes leftover .old backup files from previous updates.
-func CleanOldBinaries(exePath string) {
-	oldExe := exePath + ".old"
-	_ = os.Remove(oldExe)
+// moveAside renames path to a backup so a new file can take its name, and returns the backup.
+//
+// The backup is normally path+".old". On Windows that name can stay taken: a backup left by the
+// previous update is still mapped while any process started from it runs (the terminal hosts
+// survive daemon restarts, and so do the MCP servers of open agent sessions), and a mapped
+// executable cannot be deleted or replaced. Then the backup gets a unique path.*.old name.
+func moveAside(path string) (string, error) {
+	backup := path + ".old"
+	if err := os.Remove(backup); err == nil || errors.Is(err, os.ErrNotExist) {
+		if err := os.Rename(path, backup); err != nil {
+			return "", err
+		}
+		return backup, nil
+	}
 
+	// Reserve a unique name, then move the file over the empty placeholder.
+	placeholder, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.old")
+	if err != nil {
+		return "", err
+	}
+	backup = placeholder.Name()
+	_ = placeholder.Close()
+	if err := os.Rename(path, backup); err != nil {
+		_ = os.Remove(backup)
+		return "", err
+	}
+	return backup, nil
+}
+
+// CleanOldBinaries removes the backups left by previous updates (name.old and name.*.old for the
+// executable and remotepc-server.exe). Backups still in use are skipped: a later start removes them.
+func CleanOldBinaries(exePath string) {
 	exeDir := filepath.Dir(exePath)
-	oldRemotePC := filepath.Join(exeDir, "remotepc-server.exe.old")
-	_ = os.Remove(oldRemotePC)
+	entries, err := os.ReadDir(exeDir)
+	if err != nil {
+		return
+	}
+	bases := []string{filepath.Base(exePath), "remotepc-server.exe"}
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
+		}
+		for _, base := range bases {
+			if isBackupOf(e.Name(), base) {
+				_ = os.Remove(filepath.Join(exeDir, e.Name()))
+				break
+			}
+		}
+	}
+}
+
+// isBackupOf reports whether name is base.old or base.<anything>.old.
+func isBackupOf(name, base string) bool {
+	return strings.HasPrefix(name, base+".") && strings.HasSuffix(name, ".old")
 }
 
 func getExpectedAssetName(goos, goarch string) string {
