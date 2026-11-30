@@ -52,11 +52,14 @@ func handleGetBubblePRs(args map[string]interface{}) (string, error) {
 	var note string
 	if refresh {
 		var res struct {
-			Result githubprs.PollResult `json:"result"`
-			Error  string               `json:"error"`
+			Result  githubprs.PollResult `json:"result"`
+			Error   string               `json:"error"`
+			Message string               `json:"message"`
 		}
 		if err := apiRequestWithTimeout("/api/github/prs/refresh", "POST", nil, &res, false, 160*time.Second); err != nil {
 			note = fmt.Sprintf("⚠️ La consulta a GitHub falló: %v\n\n", err)
+		} else if res.Message != "" {
+			note = "⏳ " + res.Message + " Lo que sigue es lo de la revisión anterior.\n\n"
 		} else {
 			note = fmt.Sprintf("🔄 Consulta hecha ahora: %d repo(s), %d bubble(s) con PRs", res.Result.Repos, res.Result.WithPRs)
 			if n := len(res.Result.StatusChanges); n > 0 {

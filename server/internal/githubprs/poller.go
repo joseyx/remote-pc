@@ -35,6 +35,9 @@ var (
 	ErrDisabled = errors.New("el plugin «PRs de GitHub» no está habilitado: actívalo en Orbit > Plugins")
 	// ErrStopped means the daemon is shutting down.
 	ErrStopped = errors.New("la revisión de PRs de GitHub se detuvo")
+	// ErrStillRunning means the caller stopped waiting while the poll goes on; its results arrive
+	// with the "github" hint.
+	ErrStillRunning = errors.New("la revisión de PRs sigue en curso")
 )
 
 // Config is the plugin configuration, read again before every check.
@@ -238,7 +241,7 @@ func (p *Poller) Poll(ctx context.Context) (PollResult, error) {
 	case <-c.done:
 		return c.res, c.err
 	case <-ctx.Done():
-		return PollResult{}, ctx.Err()
+		return PollResult{}, fmt.Errorf("%w (%w)", ErrStillRunning, ctx.Err())
 	}
 }
 

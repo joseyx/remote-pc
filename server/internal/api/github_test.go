@@ -19,10 +19,20 @@ import (
 )
 
 // fakeGitHubCLI answers every GraphQL query with one open PR (#78) for branch "feature/demo".
-type fakeGitHubCLI struct{ calls int }
+type fakeGitHubCLI struct {
+	calls int
+	block chan struct{} // when set, every call waits for it
+}
 
-func (f *fakeGitHubCLI) Run(_ context.Context, args []string) ([]byte, []byte, error) {
+func (f *fakeGitHubCLI) Run(ctx context.Context, args []string) ([]byte, []byte, error) {
 	f.calls++
+	if f.block != nil {
+		select {
+		case <-f.block:
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
 	conns := map[string]any{}
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] != "-f" || !strings.HasPrefix(args[i+1], "h") {
@@ -183,5 +193,26 @@ func TestGitHubPRsConfigFromPlugin(t *testing.T) {
 	cfg = githubPRsConfigFrom(srv.pluginMgr)
 	if cfg.Interval != githubprs.MinInterval || cfg.AutoStatus {
 		t.Fatalf("saved config = %+v (interval must clamp to the minimum)", cfg)
+	}
+}
+
+func TestGitHubPRsRefreshAnswers202WhileThePollRuns(t *testing.T) {
+	_, h, fake := setupGitHubServer(t)
+	if code, _ := clickupCall(t, h, "POST", "/api/plugins/github_prs/toggle", `{"enabled": true}`); code != http.StatusOK {
+		t.Fatalf("toggle = %d", code)
+	}
+	fake.block = make(chan struct{})
+	defer close(fake.block)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest("POST", "/api/github/prs/refresh", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer test-secret-token")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if w.Code != http.StatusAccepted || !strings.Contains(fmt.Sprint(out["message"]), "sigue en curso") || out["error"] != nil {
+		t.Fatalf("refresh while the poll runs = %d %v, want 202 with a message", w.Code, out)
 	}
 }

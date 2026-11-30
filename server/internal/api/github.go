@@ -73,6 +73,8 @@ func (s *Server) handleGitHubPRs(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGitHubPRsRefresh polls GitHub now and waits for it. Concurrent refreshes share one poll.
+// If the caller stops waiting first, it answers 202: the poll goes on and its results arrive with
+// the "github" hint.
 func (s *Server) handleGitHubPRsRefresh(w http.ResponseWriter, r *http.Request) {
 	if s.githubPoller == nil {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"error": "la integración con GitHub no está disponible; revisa el log del daemon"})
@@ -84,6 +86,9 @@ func (s *Server) handleGitHubPRsRefresh(w http.ResponseWriter, r *http.Request) 
 	res, err := s.githubPoller.Poll(ctx)
 	body := map[string]any{"result": res, "report": s.githubPRsReport()}
 	switch {
+	case errors.Is(err, githubprs.ErrStillRunning):
+		body["message"] = "La revisión de PRs sigue en curso; los resultados llegarán en cuanto termine."
+		writeJSONStatus(w, http.StatusAccepted, body)
 	case errors.Is(err, githubprs.ErrDisabled):
 		body["error"] = err.Error()
 		writeJSONStatus(w, http.StatusConflict, body)

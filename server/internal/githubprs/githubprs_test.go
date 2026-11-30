@@ -726,7 +726,7 @@ func TestPollerSingleFlightAndStop(t *testing.T) {
 	// A caller that gives up does not cancel the shared poll (its wait also lets the others join).
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := f.p.Poll(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := f.p.Poll(ctx); !errors.Is(err, ErrStillRunning) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("impatient caller err = %v", err)
 	}
 	close(block)
