@@ -10,6 +10,10 @@ import (
 )
 
 func TestHandler(t *testing.T) {
+	// Serve the embedded assets, not an installed override (ORBIT_STATIC_DIR or
+	// %LOCALAPPDATA%\Orbit\static).
+	t.Setenv("ORBIT_STATIC_DIR", "")
+	t.Setenv("LOCALAPPDATA", "")
 	h := Handler()
 
 	paths := []string{
@@ -49,6 +53,9 @@ func TestHandler(t *testing.T) {
 // selectBubble(id) expects a bubble id. Passing the bubble object made
 // "▶ Retomar" (standup) and "🌙 Handoff" (end of day) silently do nothing.
 func TestCalendarSelectsBubblesByID(t *testing.T) {
+	// Check the embedded calendar.js, not an installed override.
+	t.Setenv("ORBIT_STATIC_DIR", "")
+	t.Setenv("LOCALAPPDATA", "")
 	req := httptest.NewRequest("GET", "/js/calendar.js", nil)
 	rec := httptest.NewRecorder()
 	Handler().ServeHTTP(rec, req)

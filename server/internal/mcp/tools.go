@@ -1491,16 +1491,18 @@ func handleStartProjectServer(args map[string]interface{}) (string, error) {
 	_ = apiRequest("/api/sessions", "GET", nil, &sessions, false)
 
 	var existingServerSession map[string]interface{}
-	targetCwdLower := strings.ToLower(targetCwd)
+	// Same normalization as bubbleForDir: case-insensitive only on Windows, so on other systems
+	// a session in /work/Demo is not mistaken for the bubble in /work/demo.
+	targetCwdNorm := normalizeDir(targetCwd)
 	for _, s := range sessions {
 		role, _ := s["role"].(string)
 		isRunning, _ := s["isRunning"].(bool)
 		bID, _ := s["bubbleId"].(string)
 		sCwd, _ := s["cwd"].(string)
-		sCwdLower := strings.ToLower(filepath.Clean(sCwd))
+		sameDir := sCwd != "" && normalizeDir(sCwd) == targetCwdNorm
 
 		if role == "server" && isRunning {
-			if (targetBubbleID != "" && bID == targetBubbleID) || (sCwdLower == targetCwdLower) {
+			if (targetBubbleID != "" && bID == targetBubbleID) || sameDir {
 				existingServerSession = s
 				break
 			}
