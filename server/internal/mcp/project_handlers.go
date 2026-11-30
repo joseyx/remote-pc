@@ -57,22 +57,25 @@ func handleGetProject(args map[string]interface{}) (string, error) {
 	return formatProjectView(v), nil
 }
 
-// handleSaveProject creates the project, or replaces its definition when the ID already exists.
+// handleSaveProject creates the project, or replaces its definition when the caller named an
+// existing one with an explicit "id". An id derived from the name never replaces anything: two
+// different projects can share a name (or slug to the same id).
 func handleSaveProject(args map[string]interface{}) (string, error) {
 	def, err := projectDefinitionArg(args["definition"])
 	if err != nil {
 		return "", err
 	}
-	id, _ := def["id"].(string)
-	if strings.TrimSpace(id) == "" {
-		name, _ := def["name"].(string)
-		id = project.Slugify(name)
+	id, explicit := saveProjectID(def)
+	if id != "" {
 		def["id"] = id
 	}
 	var v project.View
 	replaced := false
 	err = apiRequest("/api/projects", "POST", def, &v, false)
 	if err != nil && strings.Contains(err.Error(), "HTTP 409") {
+		if !explicit {
+			return "", saveProjectConflict(id, existingProjectName(id))
+		}
 		replaced = true
 		err = apiRequest(projectPath(id), "PUT", def, &v, false)
 	}
@@ -80,6 +83,37 @@ func handleSaveProject(args map[string]interface{}) (string, error) {
 		return "", fmt.Errorf("no se pudo guardar el proyecto en Orbit: %w", err)
 	}
 	return formatSavedProject(v, replaced), nil
+}
+
+// saveProjectID returns the id a definition is saved under and whether the caller wrote it (as
+// opposed to it being derived from the name).
+func saveProjectID(def map[string]interface{}) (string, bool) {
+	if id, _ := def["id"].(string); strings.TrimSpace(id) != "" {
+		return strings.TrimSpace(id), true
+	}
+	name, _ := def["name"].(string)
+	return project.Slugify(name), false
+}
+
+// existingProjectName is the name of project id, or "" when it cannot be read.
+func existingProjectName(id string) string {
+	var v struct {
+		Name string `json:"name"`
+	}
+	if err := apiRequest(projectPath(id), "GET", nil, &v, false); err != nil {
+		return ""
+	}
+	return v.Name
+}
+
+// saveProjectConflict explains why a definition without "id" was not saved over an existing one.
+func saveProjectConflict(id, name string) error {
+	who := mdCode(id)
+	if name != "" {
+		who += " («" + mdText(name) + "»)"
+	}
+	return fmt.Errorf("ya existe el proyecto %s y la definición no trae \"id\", así que no lo reemplacé. "+
+		"Para reemplazarlo, envía la definición con \"id\": %q; para crear otro proyecto, usa un id o un nombre distinto", who, id)
 }
 
 // projectDefinitionArg accepts the definition as an object or as a JSON string.

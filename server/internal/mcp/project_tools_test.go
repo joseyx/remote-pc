@@ -92,3 +92,21 @@ func TestFormatProjectView(t *testing.T) {
 		t.Errorf("empty list = %q", list)
 	}
 }
+
+func TestSaveProjectOnlyReplacesExplicitIDs(t *testing.T) {
+	if id, explicit := saveProjectID(map[string]interface{}{"id": " demo ", "name": "Otro"}); id != "demo" || !explicit {
+		t.Errorf("explicit id = %q %v", id, explicit)
+	}
+	if id, explicit := saveProjectID(map[string]interface{}{"name": "Migración Demo"}); id != "migracion-demo" || explicit {
+		t.Errorf("derived id = %q %v", id, explicit)
+	}
+	err := saveProjectConflict("migracion-demo", "Migración Demo")
+	for _, want := range []string{"`migracion-demo` («Migración Demo»)", "no lo reemplacé", `"id": "migracion-demo"`} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("conflict message lacks %q: %v", want, err)
+		}
+	}
+	if err := saveProjectConflict("demo", ""); !strings.Contains(err.Error(), "`demo` y la definición") {
+		t.Errorf("conflict without a name: %v", err)
+	}
+}

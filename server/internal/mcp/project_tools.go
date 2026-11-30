@@ -20,7 +20,7 @@ var ProjectTools = []Tool{
 	{
 		Name: "get_project",
 		Description: "Muestra un proyecto de Orbit: progreso por fase, tareas «Listas para empezar» (pendientes, con sus " +
-			"dependencias hechas y sin espera activa), las bloqueadas o en espera y la tabla de tareas con su bubble " +
+			"dependencias hechas, sin espera activa y todavía sin bubble), las bloqueadas o en espera y la tabla de tareas con su bubble " +
 			"(worktree) si ya existe. Úsala para decidir qué tarea arrancar.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -36,12 +36,15 @@ var ProjectTools = []Tool{
 	{
 		Name: "save_project",
 		Description: "Crea un proyecto en Orbit o reemplaza su definición completa a partir de un JSON (la importación inicial " +
-			"desde el tracker externo, o una reimportación). Estructura: {id?, workspace, name, shortName?, " +
+			"desde el tracker externo, o una reimportación). Para reemplazar uno existente, la definición debe traer su " +
+			"\"id\"; sin id se deriva del nombre y, si ese id ya existe, no se toca nada y se avisa. Estructura: {id?, workspace, name, shortName?, " +
 			"color?: \"#rrggbb\", description?, url?, " +
 			"phases:[{id, name, order?, branchPrefix: \"hotfix\"|\"feature\"|\"\", baseBranch?, exitCriteria?:[]}], " +
 			"tasks:[{key, externalId?, title, summary?, phaseId, external?, dependsOn?:[keys o externalIds], status?, " +
 			"externalStatus?, priority?, complexity?, url?, wait?:{reason, until?: YYYY-MM-DD}, notes?}]}. " +
-			"status es pending|in_progress|review|done|blocked. Una tarea external=true es una dependencia fuera del " +
+			"status es pending|in_progress|review|done|blocked. Una fase con branchPrefix \"hotfix\" debe indicar " +
+			"baseBranch (la rama de producción). Las dependencias no pueden formar ciclos. Una tarea sin externalId " +
+			"necesita una key de al menos 3 caracteres (nombra su rama). Una tarea external=true es una dependencia fuera del " +
 			"proyecto (sin fase, no cuenta en el progreso). shortName (nombre corto) y color identifican al proyecto en " +
 			"la barra lateral del Cockpit; sin color se usa uno estable derivado del id. Al reimportar, las tareas que ya " +
 			"existían conservan su espera (wait) y sus notas si el JSON no las trae, y su estado si omites status; el " +
