@@ -1,8 +1,9 @@
 package vpn
 
 import (
-	"bufio"
-	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,10 +12,14 @@ import (
 	"time"
 )
 
+// pipeWaitDelay bounds how long a finished windscribe-cli may keep its output pipe open (through a
+// child process) before the output read so far is returned.
+const pipeWaitDelay = 500 * time.Millisecond
+
 type Status struct {
 	Installed bool   `json:"installed"`
 	Connected bool   `json:"connected"`
-	State     string `json:"state"` // "Connected", "Disconnected", "Connecting", "Disconnecting"
+	State     string `json:"state"` // "Connected", "Disconnected", "Connecting", "Disconnecting", "Error"
 	Location  string `json:"location"`
 	IP        string `json:"ip"`
 	Protocol  string `json:"protocol"`
@@ -118,33 +123,32 @@ func findWindscribeCLI() string {
 	return ""
 }
 
-// runQuick runs a windscribe-cli command and waits for process exit without waiting for pipe EOF
+// runQuick runs a windscribe-cli command and returns its whole output.
 func (m *Manager) runQuick(timeout time.Duration, args ...string) ([]byte, error) {
 	if m.cliPath == "" {
 		return nil, exec.ErrNotFound
 	}
+	return runCLI(m.cliPath, timeout, args...)
+}
 
-	cmd := exec.Command(m.cliPath, args...)
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
+// runCLI runs path with args and returns everything it wrote to stdout. A command still running
+// after timeout is killed and reported as an error (never as an empty, successful output). If the
+// command exits but a child process keeps the output pipe open, the output read within
+// pipeWaitDelay is returned without error.
+func runCLI(path string, timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = pipeWaitDelay
+	out, err := cmd.Output()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return out, fmt.Errorf("windscribe-cli %s no respondió en %s", strings.Join(args, " "), timeout)
 	}
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := cmd.Process.Wait()
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		return stdout.Bytes(), err
-	case <-time.After(timeout):
-		_ = cmd.Process.Kill()
-		return stdout.Bytes(), nil
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
 	}
+	return out, err
 }
 
 func (m *Manager) Status() Status {
@@ -190,46 +194,9 @@ func (m *Manager) Refresh() Status {
 		return m.lastStatus
 	}
 
-	st := Status{
-		Installed: true,
-		State:     "Disconnected",
-	}
-
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		parts := strings.SplitN(line, ":", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		key := strings.TrimSpace(parts[0])
-		val := strings.TrimSpace(parts[1])
-
-		switch strings.ToLower(key) {
-		case "connect state":
-			if strings.HasPrefix(strings.ToLower(val), "connected") {
-				st.Connected = true
-				st.State = "Connected"
-				sub := strings.SplitN(val, ":", 2)
-				if len(sub) > 1 {
-					st.Location = strings.TrimSpace(sub[1])
-				}
-			} else if strings.Contains(strings.ToLower(val), "connecting") || strings.Contains(strings.ToLower(val), "progress") {
-				st.State = "Connecting"
-			} else {
-				st.State = "Disconnected"
-			}
-		case "vpn ip":
-			st.IP = val
-		case "public ip":
-			if st.IP == "" {
-				st.IP = val
-			}
-		case "protocol":
-			st.Protocol = val
-		case "firewall state":
-			st.Firewall = val
-		}
+	st, sawConnection := parseStatus(out)
+	if err != nil && !sawConnection {
+		st = Status{Installed: true, State: "Error", Error: cliError(err, out)}
 	}
 
 	m.lastStatus = st
