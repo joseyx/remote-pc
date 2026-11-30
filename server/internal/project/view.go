@@ -76,6 +76,8 @@ type View struct {
 	ID          string      `json:"id"`
 	Workspace   string      `json:"workspace"`
 	Name        string      `json:"name"`
+	ShortName   string      `json:"shortName"` // effective: the name when unset
+	Color       string      `json:"color"`     // effective: derived from the ID when unset
 	Description string      `json:"description,omitempty"`
 	URL         string      `json:"url,omitempty"`
 	CreatedAt   time.Time   `json:"createdAt"`
@@ -95,6 +97,8 @@ type Summary struct {
 	ID         string     `json:"id"`
 	Workspace  string     `json:"workspace"`
 	Name       string     `json:"name"`
+	ShortName  string     `json:"shortName"`
+	Color      string     `json:"color"`
 	URL        string     `json:"url,omitempty"`
 	UpdatedAt  time.Time  `json:"updatedAt"`
 	LastSyncAt *time.Time `json:"lastSyncAt,omitempty"`
@@ -139,6 +143,7 @@ func (t Task) BranchToken() string {
 func Compute(p Project, opts ViewOptions) View {
 	v := View{
 		ID: p.ID, Workspace: p.Workspace, Name: p.Name, Description: p.Description, URL: p.URL,
+		ShortName: p.DisplayShortName(), Color: p.DisplayColor(),
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, LastSyncAt: p.LastSyncAt,
 		WorkspaceFound: opts.WorkspaceFound,
 		ReadyTasks:     []string{},
@@ -210,6 +215,7 @@ func Summarize(p Project, today string) Summary {
 	v := Compute(p, ViewOptions{Today: today})
 	return Summary{
 		ID: p.ID, Workspace: p.Workspace, Name: p.Name, URL: p.URL, UpdatedAt: p.UpdatedAt,
+		ShortName: p.DisplayShortName(), Color: p.DisplayColor(),
 		LastSyncAt: p.LastSyncAt, Phases: len(p.Phases), Totals: v.Totals,
 	}
 }

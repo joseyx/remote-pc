@@ -25,6 +25,12 @@ func buildProject(def Definition, old *Project, now time.Time) (Project, error) 
 	if p.Name == "" {
 		return Project{}, invalid("falta 'name' del proyecto")
 	}
+	if p.ShortName, err = checkText("shortName", def.ShortName, maxShortName); err != nil {
+		return Project{}, err
+	}
+	if p.Color, err = checkColor(def.Color); err != nil {
+		return Project{}, err
+	}
 	if p.Description, err = checkText("description", def.Description, maxLongText); err != nil {
 		return Project{}, err
 	}
@@ -92,6 +98,12 @@ func buildProject(def Definition, old *Project, now time.Time) (Project, error) 
 	if old != nil {
 		p.CreatedAt = old.CreatedAt
 		p.LastSyncAt = old.LastSyncAt
+		if !def.HasColor {
+			p.Color = old.Color
+		}
+		if !def.HasShortName {
+			p.ShortName = old.ShortName
+		}
 	}
 	return p, nil
 }

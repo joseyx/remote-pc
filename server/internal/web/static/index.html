@@ -11,14 +11,14 @@
 
     <!-- Modular Stylesheets -->
     <link rel="stylesheet" href="css/base.css?v=2.2.2">
-    <link rel="stylesheet" href="css/layout.css?v=2.2.2">
-    <link rel="stylesheet" href="css/bubbles.css?v=2.5.0">
+    <link rel="stylesheet" href="css/layout.css?v=2.3.0">
+    <link rel="stylesheet" href="css/bubbles.css?v=2.6.0">
     <link rel="stylesheet" href="css/terminal.css?v=2.5.0">
     <link rel="stylesheet" href="css/views.css">
     <link rel="stylesheet" href="css/calendar.css">
     <link rel="stylesheet" href="css/modals.css?v=2.5.0">
     <link rel="stylesheet" href="css/clickup.css?v=1.0.0">
-    <link rel="stylesheet" href="css/projects.css?v=1.0.0">
+    <link rel="stylesheet" href="css/projects.css?v=1.2.0">
     <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
@@ -240,9 +240,13 @@
                     <span class="sidebar-title" id="sidebar-bubbles-count">
                         TAREAS ACTIVAS (0)
                     </span>
-                    <button class="btn btn-primary btn-sm" onclick="openNewBubbleModal()">
-                        + Nueva Tarea
-                    </button>
+                    <div class="sidebar-actions-right">
+                        <!-- Agrupar por proyecto: toggle independiente del orden (state.js / workspaces.js) -->
+                        <button class="btn btn-sm group-toggle-btn" id="btn-group-by-project" onclick="toggleGroupByProject()" aria-pressed="false" title="Agrupar por proyecto">🗂️</button>
+                        <button class="btn btn-primary btn-sm" onclick="openNewBubbleModal()" title="Nueva tarea">
+                            +<span class="new-task-label"> Nueva Tarea</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -274,6 +278,10 @@
                 </div>
             </div>
         </aside>
+
+        <!-- Sidebar width handle (js/sidebar-resize.js): drag, double-click to reset, arrow keys -->
+        <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Ancho de la barra lateral" tabindex="0"
+             title="Arrastra para cambiar el ancho (hacia la izquierda para ocultarla) · doble clic: ancho por defecto"></div>
 
         <!-- Main Workspace Hub -->
         <main class="main-workspace" id="main-workspace">
@@ -2124,17 +2132,19 @@
     <script src="js/qrcode.min.js"></script>
 
     <!-- Application Modular Scripts -->
-    <script src="js/state.js?v=2.4.0"></script>
+    <script src="js/state.js?v=2.5.0"></script>
     <script src="js/terminal.js?v=2.5.0"></script>
-    <script src="js/workspaces.js?v=2.5.2"></script>
+    <script src="js/workspaces.js?v=2.7.0"></script>
     <script src="js/actions.js?v=2.4.0"></script>
     <script src="js/views.js?v=2.5.0"></script>
     <script src="js/calendar.js?v=2.6.0"></script>
     <script src="js/clickup.js?v=1.1.0"></script>
-    <script src="js/projects.js?v=1.0.0"></script>
+    <script src="js/projects.js?v=1.1.0"></script>
+    <script src="js/project-sidebar.js?v=1.1.0"></script>
     <script src="js/palette.js?v=2.4.1"></script>
     <script src="js/system.js?v=2.5.0"></script>
     <script src="js/plugins.js?v=2.6.1"></script>
-    <script src="js/app.js?v=2.6.2"></script>
+    <script src="js/sidebar-resize.js?v=1.0.0"></script>
+    <script src="js/app.js?v=2.7.0"></script>
 </body>
 </html>

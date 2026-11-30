@@ -260,6 +260,65 @@ header {
     pointer-events: none;
 }
 
+/* Sidebar width handle (js/sidebar-resize.js). It takes no layout width (negative margins) and
+   mostly overlaps the main area, so the bubble list's scrollbar stays easy to grab. */
+.sidebar-resizer {
+    flex: 0 0 8px;
+    margin-left: -2px;
+    margin-right: -6px;
+    position: relative;
+    z-index: 20;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+}
+
+.sidebar-resizer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 1px;
+    width: 2px;
+    background: transparent;
+    transition: background-color 0.15s ease;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after,
+body.is-resizing-sidebar .sidebar-resizer::after {
+    background: var(--accent);
+}
+
+.sidebar.collapsed + .sidebar-resizer {
+    display: none;
+}
+
+.sidebar.is-resizing {
+    transition: opacity 0.2s ease; /* no width animation while following the pointer */
+}
+
+.sidebar.will-collapse {
+    opacity: 0.45;
+}
+
+body.is-resizing-sidebar {
+    cursor: col-resize;
+    user-select: none;
+}
+
+/* Iframes (Live Preview) would swallow the pointer events of the drag. */
+body.is-resizing-sidebar iframe {
+    pointer-events: none;
+}
+
+/* The sidebar is stacked above the workspace on narrow screens (responsive.css): no resizing. */
+@media (max-width: 768px) {
+    .sidebar-resizer {
+        display: none;
+    }
+}
+
 .sidebar-header {
     padding: 12px 14px;
     border-bottom: 1px solid var(--border-subtle);

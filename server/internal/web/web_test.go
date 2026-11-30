@@ -34,6 +34,8 @@ func TestHandler(t *testing.T) {
 		"/js/system.js",
 		"/js/app.js",
 		"/js/projects.js",
+		"/js/project-sidebar.js",
+		"/js/sidebar-resize.js",
 		"/css/projects.css",
 	}
 
@@ -123,5 +125,118 @@ func TestProjectsPanelWiring(t *testing.T) {
 	}
 	if !strings.Contains(read("js/palette.js"), "Abrir proyectos") {
 		t.Error("the command palette lacks «Abrir proyectos»")
+	}
+}
+
+// TestProjectSidebarWiring pins the sidebar's project chips and the "Agrupar por proyecto"
+// toggle: the script is linked after projects.js, the toggle is separate from the 4 sort chips,
+// grouping composes with the sort (no drag while grouped), a stored "project" sort is migrated,
+// and the chip click does not select the bubble underneath.
+func TestProjectSidebarWiring(t *testing.T) {
+	read := func(name string) string {
+		data, err := staticFS.ReadFile("static/" + name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return string(data)
+	}
+	index := read("index.html")
+	projectsAt := strings.Index(index, `src="js/projects.js?v=`)
+	sidebarAt := strings.Index(index, `src="js/project-sidebar.js?v=`)
+	if projectsAt < 0 || sidebarAt < projectsAt {
+		t.Error("project-sidebar.js must be linked with ?v= after projects.js")
+	}
+	if strings.Contains(index, `sort-chip-project`) || strings.Contains(index, `setBubbleSortMode('project')`) {
+		t.Error("grouping must not be a sort chip anymore")
+	}
+	if !strings.Contains(index, `id="btn-group-by-project" onclick="toggleGroupByProject()"`) {
+		t.Error("index.html lacks the «Agrupar por proyecto» toggle")
+	}
+	state := read("js/state.js")
+	for _, want := range []string{"GROUP_BY_PROJECT_KEY = 'orbit.sidebar.groupByProject'", "if (bubbleSortMode === 'project') {", "bubbleSortMode = 'alpha';"} {
+		if !strings.Contains(state, want) {
+			t.Errorf("state.js lacks the grouping state/migration %q", want)
+		}
+	}
+
+	sidebar := read("js/project-sidebar.js")
+	for _, fn := range []string{"setProjectSidebarData", "projectChipHtml", "renderProjectGroupedHtml", "toggleProjectGroup", "onBubbleProjectChipClick"} {
+		if !strings.Contains(sidebar, "function "+fn+"(") {
+			t.Errorf("project-sidebar.js lacks function %s", fn)
+		}
+	}
+	if !strings.Contains(sidebar, "e.stopPropagation()") || !strings.Contains(sidebar, "projectSafeColor(") {
+		t.Error("the chip must stop propagation and colors must go through projectSafeColor")
+	}
+
+	ws := read("js/workspaces.js")
+	for _, want := range []string{
+		"if (groupBubblesByProject && typeof renderProjectGroupedHtml === 'function')",
+		"renderProjectGroupedHtml(filtered, renderBubbleCardHtml)", "projectChipHtml(b)",
+		"function toggleGroupByProject(", "return bubbleSortMode === 'custom' && !groupBubblesByProject;",
+		"['alpha', 'priority', 'status', 'custom'].forEach",
+	} {
+		if !strings.Contains(ws, want) {
+			t.Errorf("workspaces.js lacks %q", want)
+		}
+	}
+	// Every drag handler goes through the same gate.
+	if strings.Contains(ws, "if (bubbleSortMode !== 'custom'") {
+		t.Error("drag handlers must use bubbleDragEnabled()")
+	}
+	projects := read("js/projects.js")
+	for _, want := range []string{"function openProjectAtTask(", "setProjectSidebarData(projectsList, links)", "function projectSafeColor("} {
+		if !strings.Contains(projects, want) {
+			t.Errorf("projects.js lacks %q", want)
+		}
+	}
+	// Cards keep the same gap when grouped.
+	if css := read("css/projects.css"); !strings.Contains(css, "gap: var(--bubble-card-gap, 8px)") {
+		t.Error("grouped sections must use the list's card gap")
+	}
+}
+
+// TestSidebarResizeWiring pins the resizable sidebar: the handle sits between the sidebar and the
+// main area, the script is loaded before app.js (which initializes it), the drag disables text
+// selection and iframes, and the handle is hidden where the sidebar is stacked (mobile).
+func TestSidebarResizeWiring(t *testing.T) {
+	read := func(name string) string {
+		data, err := staticFS.ReadFile("static/" + name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return string(data)
+	}
+	index := read("index.html")
+	aside, handle, main := strings.Index(index, "</aside>"), strings.Index(index, `id="sidebar-resizer"`), strings.Index(index, `<main class="main-workspace"`)
+	if handle < 0 || handle < aside || handle > main || !strings.Contains(index, `role="separator"`) {
+		t.Error("the sidebar handle must sit between the sidebar and the main area, as a separator")
+	}
+	resizeAt, appAt := strings.Index(index, `src="js/sidebar-resize.js?v=`), strings.Index(index, `src="js/app.js?v=`)
+	if resizeAt < 0 || resizeAt > appAt {
+		t.Error("sidebar-resize.js must be linked with ?v= before app.js")
+	}
+	if !strings.Contains(read("js/app.js"), "initSidebarResize();") {
+		t.Error("app.js must initialize the sidebar handle")
+	}
+
+	js := read("js/sidebar-resize.js")
+	for _, want := range []string{
+		"SIDEBAR_MIN_WIDTH = 240", "SIDEBAR_MAX_WIDTH = 640", "SIDEBAR_MAX_VIEWPORT = 0.5", "SIDEBAR_COLLAPSE_AT = 160",
+		"'orbit.sidebar.width'", "setProperty('--sidebar-width'", "requestAnimationFrame(", "toggleSidebar()",
+		"addEventListener('dblclick'", "function refitMainArea(", "fitActiveTerminal()", "updateSplitDimensions()",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("sidebar-resize.js lacks %q", want)
+		}
+	}
+	css := read("css/layout.css")
+	for _, want := range []string{"body.is-resizing-sidebar iframe {\n    pointer-events: none;", "user-select: none;", ".sidebar.collapsed + .sidebar-resizer", "cursor: col-resize;"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("layout.css lacks %q", want)
+		}
+	}
+	if i := strings.Index(css, "@media (max-width: 768px)"); i < 0 || !strings.Contains(css[i:], ".sidebar-resizer {\n        display: none;") {
+		t.Error("the handle must be hidden on the stacked (mobile) layout")
 	}
 }

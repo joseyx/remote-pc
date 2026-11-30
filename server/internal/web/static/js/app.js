@@ -119,6 +119,7 @@ async function fetchSessions() {
 window.addEventListener('DOMContentLoaded', async () => {
     applyTerminalFontSize();
     updateSortBarUI();
+    initSidebarResize();
     initSplitResizer();
     initTerminalResizeObserver();
     initSysStatsDrag();

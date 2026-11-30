@@ -212,4 +212,24 @@ func TestProjectTaskBubble(t *testing.T) {
 	if code, out = projectsCall(t, h, "POST", "/api/projects/demo/tasks/F0-02/bubble", ""); code != http.StatusConflict {
 		t.Errorf("second start = %d %v", code, out)
 	}
+
+	// The list carries the reverse map the sidebar uses: bubble -> project task. The repository
+	// root (branch main) belongs to no task.
+	_, list := projectsCall(t, h, "GET", "/api/projects", "")
+	links, _ := list["bubbleLinks"].([]any)
+	if len(links) != 1 {
+		t.Fatalf("bubbleLinks = %v", list["bubbleLinks"])
+	}
+	l := links[0].(map[string]any)
+	if l["bubbleId"] != b["id"] || l["projectId"] != "demo" || l["taskKey"] != "F0-02" || l["externalId"] != "PRJ-102" ||
+		l["phaseName"] != "Fase 0" || l["phaseOrder"] != float64(1) || l["status"] != "pending" || l["shortName"] != "Demo" {
+		t.Errorf("link = %v", l)
+	}
+	if c, _ := l["color"].(string); len(c) != 7 || c[0] != '#' {
+		t.Errorf("link color = %v", l["color"])
+	}
+	summaries, _ := list["projects"].([]any)
+	if s := summaries[0].(map[string]any); s["color"] != l["color"] || s["shortName"] != "Demo" {
+		t.Errorf("summary = %v", s)
+	}
 }

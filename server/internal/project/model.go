@@ -47,6 +47,8 @@ type Project struct {
 	ID          string     `json:"id"`
 	Workspace   string     `json:"workspace"`
 	Name        string     `json:"name"`
+	ShortName   string     `json:"shortName,omitempty"` // sidebar label; "" = Name (see DisplayShortName)
+	Color       string     `json:"color,omitempty"`     // #rrggbb; "" = derived from the ID (see DisplayColor)
 	Description string     `json:"description,omitempty"`
 	URL         string     `json:"url,omitempty"`
 	Phases      []Phase    `json:"phases"`
@@ -98,10 +100,32 @@ type Definition struct {
 	ID          string      `json:"id"`
 	Workspace   string      `json:"workspace"`
 	Name        string      `json:"name"`
+	ShortName   string      `json:"shortName"`
+	Color       string      `json:"color"`
 	Description string      `json:"description"`
 	URL         string      `json:"url"`
 	Phases      []Phase     `json:"phases"`
 	Tasks       []TaskInput `json:"tasks"`
+	// HasColor / HasShortName record whether the payload carried those keys: a re-import without
+	// them keeps the project's current values.
+	HasColor     bool `json:"-"`
+	HasShortName bool `json:"-"`
+}
+
+func (d *Definition) UnmarshalJSON(b []byte) error {
+	type plain Definition
+	var v plain
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	*d = Definition(v)
+	_, d.HasColor = keys["color"]
+	_, d.HasShortName = keys["shortName"]
+	return nil
 }
 
 // TaskInput is a task of a Definition. It records which local-only fields the payload carried, so

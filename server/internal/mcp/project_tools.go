@@ -36,13 +36,16 @@ var ProjectTools = []Tool{
 	{
 		Name: "save_project",
 		Description: "Crea un proyecto en Orbit o reemplaza su definición completa a partir de un JSON (la importación inicial " +
-			"desde el tracker externo, o una reimportación). Estructura: {id?, workspace, name, description?, url?, " +
+			"desde el tracker externo, o una reimportación). Estructura: {id?, workspace, name, shortName?, " +
+			"color?: \"#rrggbb\", description?, url?, " +
 			"phases:[{id, name, order?, branchPrefix: \"hotfix\"|\"feature\"|\"\", baseBranch?, exitCriteria?:[]}], " +
 			"tasks:[{key, externalId?, title, summary?, phaseId, external?, dependsOn?:[keys o externalIds], status?, " +
 			"externalStatus?, priority?, complexity?, url?, wait?:{reason, until?: YYYY-MM-DD}, notes?}]}. " +
 			"status es pending|in_progress|review|done|blocked. Una tarea external=true es una dependencia fuera del " +
-			"proyecto (sin fase, no cuenta en el progreso). Al reimportar, las tareas que ya existían conservan su espera " +
-			"(wait) y sus notas si el JSON no las trae, y su estado si omites status.",
+			"proyecto (sin fase, no cuenta en el progreso). shortName (nombre corto) y color identifican al proyecto en " +
+			"la barra lateral del Cockpit; sin color se usa uno estable derivado del id. Al reimportar, las tareas que ya " +
+			"existían conservan su espera (wait) y sus notas si el JSON no las trae, y su estado si omites status; el " +
+			"proyecto conserva su color y su nombre corto si no vienen.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{

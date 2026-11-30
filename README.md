@@ -140,7 +140,8 @@ Un **proyecto** agrupa el trabajo de un workspace: `Workspace → Proyecto → F
 - Cada tarea se enlaza sola con su bubble cuando el ID del ticket aparece como palabra completa en la rama o el nombre de la bubble (`PRJ-101` coincide con `hotfix/PRJ-101` y `hotfix/PRJ-101-PRJ-205`, no con `PRJ-1010`).
 - **▶ Crear bubble** (o `start_project_task`) crea el worktree con la rama de la fase: `hotfix/PRJ-101` o `feature/PRJ-101` (en Brif, `fix/` y `feat/`), desde la rama base de la fase, con un `TASK.md` con el título, resumen y enlace del ticket.
 - En el Cockpit, el botón **🗂️ Proyectos** del encabezado muestra cuántas tareas están listas y abre un panel con el progreso por fase, «Listas para empezar», las externas, y edición rápida del estado y de las esperas. (La gestión de repositorios pasó a llamarse **⚙️ Workspaces**.)
-- Los datos viven en `data/projects.json`; la API es `/api/projects` y cada cambio se avisa en vivo por `/ws/events` (`projects`).
+- En la barra lateral, cada bubble de una tarea de proyecto lleva un chip con el color, el nombre corto y la fase del proyecto (clic: abre el panel en esa tarea), y el orden **Proyecto** agrupa las bubbles en secciones plegables por proyecto más «Sin proyecto». Cada proyecto puede tener `shortName` y `color` (`#rrggbb`); sin color se usa uno estable derivado de su `id`.
+- Los datos viven en `data/projects.json`; la API es `/api/projects` (el listado incluye `bubbleLinks`: qué bubble pertenece a qué tarea) y cada cambio se avisa en vivo por `/ws/events` (`projects`).
 
 ### Flujo con un agente como puente
 
@@ -153,6 +154,8 @@ Orbit no se conecta al tracker. Un agente (Claude Code, por ejemplo) lee el trac
      "id": "demo",
      "workspace": "demo",
      "name": "Demo",
+     "shortName": "Demo",
+     "color": "#a855f7",
      "phases": [
        { "id": "F0", "name": "Fase 0", "branchPrefix": "hotfix", "baseBranch": "main", "exitCriteria": ["Todo desplegado"] },
        { "id": "F1", "name": "Fase 1", "branchPrefix": "feature" }
@@ -168,7 +171,7 @@ Orbit no se conecta al tracker. Un agente (Claude Code, por ejemplo) lee el trac
 2. **Sincronizar** cuando haga falta con `sync_project_tasks`: el agente traduce cada estado del tracker (por ejemplo «En QA» → `review`) y manda la etiqueta original en `external_status`.
 3. **Elegir y arrancar**: `get_project` muestra las tareas listas; `start_project_task` (o el botón del panel) crea su bubble.
 
-Reimportar con `save_project` no pisa lo local: las tareas que ya existían conservan su espera y sus notas si el JSON no las trae, y su estado si se omite `status`.
+Reimportar con `save_project` no pisa lo local: las tareas que ya existían conservan su espera y sus notas si el JSON no las trae, y su estado si se omite `status`; el proyecto conserva su `color` y su `shortName` si no vienen.
 
 ---
 

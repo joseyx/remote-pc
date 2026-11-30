@@ -66,23 +66,52 @@ func decodeProjectBody(r *http.Request, v any) error {
 // named, for project.Compute.
 func (s *Server) projectViewOptions(p project.Project) project.ViewOptions {
 	opts := project.ViewOptions{Today: project.Today(time.Now())}
-	ws, ok := s.bubbleMgr.GetWorkspace(p.Workspace)
+	ws, ok := s.bubbleMgr.LookupWorkspace(p.Workspace)
 	if !ok {
 		return opts
 	}
 	opts.WorkspaceFound = true
-	for _, b := range s.bubbleMgr.ListBubbles() {
-		if b.Workspace != ws.Type && !strings.EqualFold(string(b.Workspace), ws.ID) {
-			continue
-		}
-		opts.Bubbles = append(opts.Bubbles, project.BubbleInfo{
-			ID: b.ID, Name: b.Name, Branch: b.Branch, Path: b.Path, DevRunning: b.DevRunning, IsWorktree: b.IsWorktree,
-		})
-	}
+	opts.Bubbles = projectBubbles(ws, s.bubbleMgr.ListBubbles())
 	opts.Plan = func(taskID string, ph project.Phase) (string, string) {
 		return bubble.PlannedBranch(ws.Type, taskID, ph.BranchPrefix), bubble.PlannedBase(ws, ph.BaseBranch)
 	}
 	return opts
+}
+
+// projectBubbles keeps the bubbles of workspace ws, in the shape the project package matches.
+func projectBubbles(ws bubble.WorkspaceInfo, all []*bubble.Bubble) []project.BubbleInfo {
+	var out []project.BubbleInfo
+	for _, b := range all {
+		if !b.InWorkspace(ws) {
+			continue
+		}
+		out = append(out, project.BubbleInfo{
+			ID: b.ID, Name: b.Name, Branch: b.Branch, Path: b.Path, DevRunning: b.DevRunning, IsWorktree: b.IsWorktree,
+		})
+	}
+	return out
+}
+
+// projectBubbleLinks maps the current bubbles to the project tasks they belong to (the sidebar's
+// project chips and grouping). Projects come in list order (by name), so a bubble matched by two
+// projects keeps the first one. Everything is in memory: no git call.
+func (s *Server) projectBubbleLinks(projects []project.Project) []project.BubbleLink {
+	all := s.bubbleMgr.ListBubbles()
+	out := make([]project.BubbleLink, 0)
+	seen := map[string]bool{}
+	for _, p := range projects {
+		ws, ok := s.bubbleMgr.LookupWorkspace(p.Workspace)
+		if !ok {
+			continue
+		}
+		for _, l := range project.Links(p, projectBubbles(ws, all)) {
+			if !seen[l.BubbleID] {
+				seen[l.BubbleID] = true
+				out = append(out, l)
+			}
+		}
+	}
+	return out
 }
 
 func (s *Server) writeProjectView(w http.ResponseWriter, code int, p project.Project) {
@@ -95,7 +124,7 @@ func (s *Server) resolveProjectWorkspace(def *project.Definition) error {
 	if id == "" {
 		return nil // buildProject reports the missing field
 	}
-	ws, ok := s.bubbleMgr.GetWorkspace(id)
+	ws, ok := s.bubbleMgr.LookupWorkspace(id)
 	if !ok {
 		return errors.New("workspace no encontrado: " + id + " (los IDs válidos los da GET /api/workspaces o la tool list_workspaces)")
 	}
@@ -103,8 +132,9 @@ func (s *Server) resolveProjectWorkspace(def *project.Definition) error {
 	return nil
 }
 
-// handleListProjects lists project summaries (?workspace= filters) and the number of tasks ready
-// to start across them (the header badge).
+// handleListProjects lists project summaries (?workspace= filters), the number of tasks ready to
+// start across them (the header badge) and bubbleLinks, which bubble belongs to which project task
+// (the sidebar). One call serves the whole page, refreshed on the "projects" and "bubbles" hints.
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	if !s.projectsAvailable(w) {
 		return
@@ -112,6 +142,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	filter := strings.TrimSpace(r.URL.Query().Get("workspace"))
 	today := project.Today(time.Now())
 	out := make([]project.Summary, 0)
+	listed := make([]project.Project, 0)
 	ready := 0
 	for _, p := range s.projectMgr.List() {
 		if filter != "" && !strings.EqualFold(p.Workspace, filter) {
@@ -120,8 +151,13 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		sum := project.Summarize(p, today)
 		ready += sum.Totals.Ready
 		out = append(out, sum)
+		listed = append(listed, p)
 	}
-	writeJSONStatus(w, http.StatusOK, map[string]any{"projects": out, "readyCount": ready})
+	writeJSONStatus(w, http.StatusOK, map[string]any{
+		"projects":    out,
+		"readyCount":  ready,
+		"bubbleLinks": s.projectBubbleLinks(listed),
+	})
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -276,7 +312,7 @@ func (s *Server) handleStartProjectTask(w http.ResponseWriter, r *http.Request) 
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "la tarea " + task.Key + " es externa al proyecto: no se le crea bubble"})
 		return
 	}
-	ws, ok := s.bubbleMgr.GetWorkspace(p.Workspace)
+	ws, ok := s.bubbleMgr.LookupWorkspace(p.Workspace)
 	if !ok {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "el workspace " + p.Workspace + " del proyecto no está registrado en Orbit"})
 		return

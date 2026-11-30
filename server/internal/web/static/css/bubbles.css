@@ -110,7 +110,7 @@
 .task-sort-bar {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     margin-top: 4px;
     margin-bottom: 2px;
     background-color: var(--bg-base);
@@ -125,9 +125,9 @@
     background: transparent;
     border: 1px solid transparent;
     color: var(--text-dim);
-    padding: 4px 3px;
+    padding: 3px 2px;
     border-radius: 4px;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
     text-align: center;
@@ -137,10 +137,26 @@
     gap: 3px;
     transition: all 0.15s ease;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sort-chip svg {
     flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+}
+
+/* The sidebar header is a size container: with a narrow sidebar the sort chips drop their icons. */
+.sidebar-header {
+    container-type: inline-size;
+    container-name: sidebar-header;
+}
+
+@container sidebar-header (max-width: 290px) {
+    .sort-chip svg {
+        display: none;
+    }
 }
 
 .sort-chip:hover {
@@ -409,6 +425,33 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
+}
+
+.sidebar-actions-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+/* "Agrupar por proyecto" toggle (icon button with an active state). */
+.group-toggle-btn {
+    padding: 3px 7px;
+    font-size: 13px;
+    line-height: 1;
+    opacity: 0.7;
+}
+
+.group-toggle-btn:hover {
+    opacity: 1;
+}
+
+.group-toggle-btn.active {
+    opacity: 1;
+    border-color: rgba(56, 189, 248, 0.5);
+    background: var(--bg-elevated);
+    box-shadow: 0 0 0 1px var(--accent-glow);
 }
 
 .sidebar-title {
@@ -430,7 +473,9 @@
     padding: 10px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    /* One gap between cards in every mode: the grouped sections use it too (projects.css). */
+    --bubble-card-gap: 8px;
+    gap: var(--bubble-card-gap);
     overscroll-behavior-y: contain;
     will-change: scroll-position;
     contain: content;
@@ -650,4 +695,35 @@
 .vpn-mini-sub {
     font-size: 10px;
     color: var(--text-dim);
+}
+
+/* Narrow sidebar (dragged towards its minimum width, js/sidebar-resize.js): the list is a size
+   container, and cards move their badges to a second line so the name keeps the first one. */
+.bubble-list {
+    container-type: inline-size;
+    container-name: bubble-list;
+}
+
+@container bubble-list (max-width: 270px) {
+    .bubble-card-top {
+        flex-wrap: wrap;
+        row-gap: 5px;
+    }
+
+    .bubble-card-title {
+        flex: 1 1 100%;
+    }
+}
+
+/* Narrow header: "+ Nueva Tarea" keeps only its "+". */
+@container sidebar-header (max-width: 290px) {
+    .new-task-label {
+        display: none;
+    }
+
+    .sidebar-title {
+        font-size: 11px;
+        letter-spacing: 0.3px;
+        white-space: nowrap;
+    }
 }

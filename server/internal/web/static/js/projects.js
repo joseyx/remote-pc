@@ -26,6 +26,8 @@ let projectsSelectedId = projectsReadStored();
 const projectsCollapsed = new Set(); // "<project>/<section>" collapsed by the user
 const projectsBusy = new Set();      // task keys with a request in flight
 let projectWaitDraft = null;         // { key, reason, until } while a wait editor is open
+let projectFocus = null;             // { key, until, scrolled }: task highlighted from a sidebar chip
+const PROJECT_FOCUS_MS = 3000;
 
 function projectsReadStored() {
     try { return localStorage.getItem(PROJECTS_SELECTED_KEY) || ''; } catch (e) { return ''; }
@@ -44,6 +46,17 @@ function pjEl(tag, className, text) {
     if (className) el.className = className;
     if (text !== undefined && text !== null) el.textContent = text;
     return el;
+}
+
+// Project colors go into style attributes: only #rrggbb is let through (the server validates too).
+function projectSafeColor(c) {
+    return /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#64748b';
+}
+
+function pjColorDot(color) {
+    const dot = pjEl('span', 'pj-dot');
+    dot.style.background = projectSafeColor(color);
+    return dot;
 }
 
 // Only absolute http(s) links are rendered as links (they open in a new tab).
@@ -105,9 +118,27 @@ function closeProjectsPanel() {
     projectWaitDraft = null;
 }
 
-// Called by the live channel when the bubble list changed: chips and "Crear bubble" buttons follow.
+// Called by the live channel when the bubble list changed: the sidebar's project links, the panel's
+// bubble chips and its "Crear bubble" buttons follow (one list request, plus the open project).
 function onProjectsBubblesChanged() {
-    if (isProjectsPanelOpen()) loadProjectView();
+    refreshProjects();
+}
+
+// Opens the panel on a project with one task highlighted (the sidebar's project chips).
+function openProjectAtTask(projectId, taskKey) {
+    if (projectId && projectId !== projectsSelectedId) {
+        projectsSelectedId = projectId;
+        try { localStorage.setItem(PROJECTS_SELECTED_KEY, projectId); } catch (e) { /* kept in memory */ }
+        projectView = null;
+        projectWaitDraft = null;
+    }
+    projectFocus = taskKey ? { key: taskKey, until: Date.now() + PROJECT_FOCUS_MS, scrolled: false } : null;
+    openProjectsPanel();
+    // Drop the highlight when the window ends, unless another render already did.
+    setTimeout(() => {
+        if (projectFocus && Date.now() > projectFocus.until) projectFocus = null;
+        document.querySelectorAll('.pj-task.is-focused').forEach(r => r.classList.remove('is-focused'));
+    }, PROJECT_FOCUS_MS + 50);
 }
 
 async function refreshProjects() {
@@ -116,6 +147,7 @@ async function refreshProjects() {
         const res = await fetch('/api/projects', { headers: projectsHeaders(false) });
         if (seq !== projectsListSeq) return;
         projectsAvailable = res.ok;
+        let links = [];
         if (!res.ok) {
             projectsList = [];
             projectsReadyCount = 0;
@@ -124,8 +156,10 @@ async function refreshProjects() {
             if (seq !== projectsListSeq) return;
             projectsList = Array.isArray(data.projects) ? data.projects : [];
             projectsReadyCount = Number(data.readyCount) || 0;
+            links = Array.isArray(data.bubbleLinks) ? data.bubbleLinks : [];
         }
         renderProjectsBadge();
+        if (typeof setProjectSidebarData === 'function') setProjectSidebarData(projectsList, links);
         if (isProjectsPanelOpen()) await loadProjectView();
     } catch (e) { /* daemon unreachable: keep what is on screen */ }
 }
@@ -246,6 +280,27 @@ function renderProjectsPanel() {
     if (external.length) {
         content.appendChild(renderProjectSection(v, 'external', `🔗 Externas (${external.length})`, null, external, ''));
     }
+    if (projectFocus) focusProjectTask(content);
+}
+
+// Highlights the focused task's row in its phase (the last row with that key: the ready list comes
+// first), opening its section. It scrolls there once; re-renders within the window keep the
+// highlight, since the panel is rebuilt when fresh data arrives.
+function focusProjectTask(content) {
+    if (Date.now() > projectFocus.until) {
+        projectFocus = null;
+        return;
+    }
+    const rows = [...content.querySelectorAll('.pj-task')].filter(r => r.dataset.key === projectFocus.key);
+    const row = rows[rows.length - 1];
+    if (!row) return;
+    const section = row.closest('details');
+    if (section && !section.open) section.open = true;
+    row.classList.add('is-focused');
+    if (!projectFocus.scrolled) {
+        projectFocus.scrolled = true;
+        row.scrollIntoView({ block: 'center' });
+    }
 }
 
 function renderProjectsSelector() {
@@ -265,6 +320,7 @@ function renderProjectsSelector() {
 function renderProjectSummary(v) {
     const box = pjEl('div', 'pj-summary');
     const title = pjEl('div', 'pj-summary-title');
+    title.appendChild(pjColorDot(v.color));
     title.appendChild(pjLink(v.name, v.url, 'pj-summary-name'));
     title.appendChild(pjEl('span', 'pj-chip', v.workspace));
     box.appendChild(title);
@@ -312,6 +368,7 @@ function renderProjectSection(v, sectionId, title, phase, tasks, emptyText) {
 
 function renderProjectTaskRow(v, t) {
     const row = pjEl('div', 'pj-task');
+    row.dataset.key = t.key;
     if (t.ready) row.classList.add('is-ready');
     if (t.status === 'done') row.classList.add('is-done');
     if (t.waiting) row.classList.add('is-waiting');
