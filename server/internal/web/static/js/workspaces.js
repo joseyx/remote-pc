@@ -712,6 +712,8 @@ async function selectBubble(id) {
         loadGitStatus();
     } else if (activeTab === 'obsidian') {
         switchObsidianVault(b.workspace === 'aditum' ? 'aditum' : 'brif');
+    } else if (activeTab === 'task') {
+        loadTaskDoc();
     }
 }
 
@@ -804,6 +806,8 @@ function switchWorkspaceTab(tab) {
         }
     } else if (tab === 'calendar') {
         loadCalendarView();
+    } else if (tab === 'task') {
+        loadTaskDoc();
     }
 }
 

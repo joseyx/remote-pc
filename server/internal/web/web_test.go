@@ -341,3 +341,41 @@ func TestSidebarResizeWiring(t *testing.T) {
 		t.Error("the handle must be hidden on the stacked (mobile) layout")
 	}
 }
+
+// The "📋 Tarea" tab: its markup, assets and hooks, and the safe Markdown renderer it relies on
+// (the sheet can carry text pasted from an external tracker).
+func TestTaskDocTabIsWired(t *testing.T) {
+	isolateStaticOverrides(t)
+	get := func(path string) string {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected status 200 for %s, got %d", path, rec.Code)
+		}
+		return strings.ReplaceAll(rec.Body.String(), "\r\n", "\n")
+	}
+	checks := map[string][]string{
+		"/": {`id="tab-btn-task" onclick="switchWorkspaceTab('task')"`, `id="tab-pane-task"`, `id="taskdoc-main"`,
+			`id="taskdoc-side"`, `src="js/taskdoc.js?v=`, `href="css/taskdoc.css?v=`},
+		"/js/taskdoc.js": {"function loadTaskDoc", "function onTaskDocChanged", "/task${path}", "`/checkboxes/${index}`", "'/sections/notes'",
+			"html(token) { return escapeHtml(", "taskDocSafeUrl(token.href)", "rel=\"noopener noreferrer\"",
+			"boxes.length === doc.checkboxes", "baseHash"},
+		"/js/workspaces.js": {"} else if (tab === 'task') {\n        loadTaskDoc();", "} else if (activeTab === 'task') {\n        loadTaskDoc();"},
+		"/js/app.js":        {"taskdoc: { running: false, again: false }", "else if (kind === 'taskdoc') onTaskDocChanged();"},
+		"/css/taskdoc.css":  {".taskdoc-layout", ".taskdoc-side", ".taskdoc-editor", ".taskdoc-check"},
+	}
+	for path, wants := range checks {
+		body := get(path)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s should contain %q", path, want)
+			}
+		}
+	}
+	index := get("/")
+	taskAt, appAt := strings.Index(index, `src="js/taskdoc.js?v=`), strings.Index(index, `src="js/app.js?v=`)
+	if taskAt < 0 || appAt < 0 || taskAt > appAt {
+		t.Error("taskdoc.js must load before app.js, which calls it on the taskdoc hint")
+	}
+}

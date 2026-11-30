@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="css/clickup.css?v=1.0.0">
     <link rel="stylesheet" href="css/projects.css?v=1.2.0">
     <link rel="stylesheet" href="css/github.css?v=1.0.0">
+    <link rel="stylesheet" href="css/taskdoc.css?v=1.0.0">
     <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
@@ -352,6 +353,9 @@
                     <button class="tab-btn active" id="tab-btn-terminal" onclick="switchWorkspaceTab('terminal')">
                         &gt;_ Terminales
                     </button>
+                    <button class="tab-btn" id="tab-btn-task" onclick="switchWorkspaceTab('task')" title="Ficha de la tarea (TASK.md): descripción, criterios, notas y último handoff">
+                        📋 Tarea
+                    </button>
                     <button class="tab-btn" id="tab-btn-preview" onclick="switchWorkspaceTab('preview')">
                         🌐 Live Preview
                     </button>
@@ -581,6 +585,21 @@
 
                                 <textarea class="obsidian-raw-textarea" id="obsidian-raw-editor" style="display: none;"></textarea>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB: FICHA DE LA TAREA (TASK.md) -->
+                    <div class="tab-pane" id="tab-pane-task">
+                        <div class="taskdoc-toolbar">
+                            <div class="taskdoc-toolbar-left">
+                                <span class="taskdoc-title">📋 Ficha de la tarea</span>
+                                <span class="taskdoc-meta" id="taskdoc-meta"></span>
+                            </div>
+                            <div class="taskdoc-actions" id="taskdoc-actions"></div>
+                        </div>
+                        <div class="taskdoc-layout">
+                            <div class="taskdoc-main" id="taskdoc-main"></div>
+                            <aside class="taskdoc-side" id="taskdoc-side"></aside>
                         </div>
                     </div>
 
@@ -2139,7 +2158,7 @@
     <!-- Application Modular Scripts -->
     <script src="js/state.js?v=2.5.1"></script>
     <script src="js/terminal.js?v=2.5.0"></script>
-    <script src="js/workspaces.js?v=2.7.2"></script>
+    <script src="js/workspaces.js?v=2.7.3"></script>
     <script src="js/actions.js?v=2.4.0"></script>
     <script src="js/views.js?v=2.5.0"></script>
     <script src="js/calendar.js?v=2.6.1"></script>
@@ -2147,10 +2166,11 @@
     <script src="js/projects.js?v=1.2.0"></script>
     <script src="js/project-sidebar.js?v=1.1.0"></script>
     <script src="js/github.js?v=1.0.0"></script>
+    <script src="js/taskdoc.js?v=1.0.0"></script>
     <script src="js/palette.js?v=2.4.2"></script>
     <script src="js/system.js?v=2.5.0"></script>
     <script src="js/plugins.js?v=2.6.3"></script>
     <script src="js/sidebar-resize.js?v=1.0.0"></script>
-    <script src="js/app.js?v=2.7.1"></script>
+    <script src="js/app.js?v=2.7.2"></script>
 </body>
 </html>
