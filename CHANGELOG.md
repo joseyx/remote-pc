@@ -3,6 +3,16 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.12.1] - 2026-11-30
+
+### 🐛 Correcciones (Bug Fixes)
+- **La actualización fallaba en Windows con «Access is denied»** (#94, #93): el actualizador siempre respaldaba el ejecutable como `orbit.exe.old`, y el respaldo de la actualización anterior seguía en uso por las terminales (que sobreviven a los reinicios de Orbit) o por sesiones de agentes abiertas antes de esa actualización.
+  - Si `orbit.exe.old` sigue en uso, el respaldo toma un nombre único `orbit.exe.<n>.old`. Lo mismo para `remotepc-server.exe`.
+  - Al arrancar, Orbit borra los respaldos `.old` que ya estén libres y deja los que siguen en uso para un arranque posterior.
+  - El arreglo actúa desde esta versión: para pasar de v1.12.0 a v1.12.1 todavía corre el actualizador anterior. Si falla, renombra el `orbit.exe.old` en uso y vuelve a buscar la actualización.
+
+---
+
 ## [1.12.0] - 2026-11-30
 
 ### ✨ Nuevas Funcionalidades (Features)
