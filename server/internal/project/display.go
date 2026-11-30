@@ -67,6 +67,7 @@ type BubbleLink struct {
 	ExternalID string `json:"externalId,omitempty"`
 	Title      string `json:"title"`
 	Status     Status `json:"status"`
+	URL        string `json:"url,omitempty"` // the task's ticket in the external tracker
 	PhaseID    string `json:"phaseId"`
 	PhaseName  string `json:"phaseName"`
 	PhaseOrder int    `json:"phaseOrder"`
@@ -90,7 +91,7 @@ func Links(p Project, bubbles []BubbleInfo) []BubbleLink {
 		ph, _ := p.FindPhase(t.PhaseID)
 		out = append(out, BubbleLink{
 			BubbleID: b.ID, ProjectID: p.ID, Name: p.Name, ShortName: p.DisplayShortName(), Color: p.DisplayColor(),
-			TaskKey: t.Key, ExternalID: t.ExternalID, Title: t.Title, Status: t.Status,
+			TaskKey: t.Key, ExternalID: t.ExternalID, Title: t.Title, Status: t.Status, URL: t.URL,
 			PhaseID: ph.ID, PhaseName: ph.Name, PhaseOrder: ph.Order,
 		})
 	}

@@ -100,7 +100,7 @@ claude mcp list
 # orbit: C:\...\orbit.exe mcp - √ Connected
 ```
 
-### Catálogo de Herramientas MCP (21 Herramientas Base)
+### Catálogo de Herramientas MCP (23 Herramientas Base)
 
 Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin está activo.
 
@@ -127,6 +127,8 @@ Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin 
 | `sync_project_tasks` | Aplica los estados que el agente leyó del tracker externo (`pending`, `in_progress`, `review`, `done`, `blocked`). |
 | `update_project_task` | Cambia una tarea: estado, dependencias, notas locales o una espera con motivo y fecha. |
 | `start_project_task` | Crea la bubble de una tarea con el prefijo de rama y la rama base de su fase. |
+| `get_bubble_task` | Muestra la ficha de la tarea de una bubble (su `TASK.md`): descripción, criterios con su avance, notas y último handoff. |
+| `update_bubble_task` | Actualiza la descripción, los criterios de aceptación o las notas de trabajo de la ficha, sin tocar el resto del archivo. |
 
 ---
 
@@ -172,6 +174,19 @@ Orbit no se conecta al tracker. Un agente (Claude Code, por ejemplo) lee el trac
 3. **Elegir y arrancar**: `get_project` muestra las tareas listas; `start_project_task` (o el botón del panel) crea su bubble.
 
 Reimportar con `save_project` no pisa lo local: las tareas que ya existían conservan su espera y sus notas si el JSON no las trae, y su estado si se omite `status`; el proyecto conserva su `color` y su `shortName` si no vienen.
+
+---
+
+## 📋 Ficha de la tarea
+
+La pestaña **📋 Tarea** de cada bubble muestra su `TASK.md`: el archivo que Orbit crea en la raíz del worktree (excluido de Git) y que también lee el agente que trabaja en la bubble. Sirve para no perder el hilo de qué se hace en cada una.
+
+- **Contenido:** la descripción y los criterios de aceptación como casillas que se marcan con un clic, más **✏️ Editar** para cambiar el archivo completo.
+- **Al costado:** enlaces (el ticket, la tarea del proyecto y las PRs de la bubble), el avance de las casillas, el **último handoff** de la bubble (lo que quedó pendiente) y las **notas de trabajo**, que se editan ahí.
+- **Secciones:** Orbit reconoce `## Descripción` (u `## Objetivo`), `## Criterios de aceptación` (o `## Requerimientos`) y `## Notas de trabajo`; el resto del archivo es Markdown libre.
+- **Sin pisar cambios:** cada guardado manda la versión que se leyó; si el archivo cambió entretanto (lo editó el agente u otra ventana), Orbit no escribe y muestra la versión nueva.
+- **Desde el tracker:** Orbit no se conecta al tracker. Un agente lee el ticket con su conector y lo escribe con `update_bubble_task` (`description`, `criteria`, `notes`); al reimportar los criterios, los que ya estaban marcados siguen marcados.
+- **API:** `GET/PUT /api/bubbles/{id}/task`, `PATCH /api/bubbles/{id}/task/sections/{description|criteria|notes}` y `POST /api/bubbles/{id}/task/checkboxes/{n}`, con el aviso `taskdoc` en `/ws/events`.
 
 ---
 
@@ -309,7 +324,7 @@ remote-pc/
 │   │   ├── config/             # Carga y resolución central de datos (data/)
 │   │   ├── git/                # Helpers de Git (status, diff, branch, log)
 │   │   ├── installer/          # Registro de Windows y symlinks Unix (~/.local/bin)
-│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (21 herramientas base)
+│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (23 herramientas base)
 │   │   ├── obsidian/           # Búsqueda y lectura de Vaults de Obsidian
 │   │   ├── project/            # Proyectos: fases, tareas, dependencias, esperas y enlace con bubbles
 │   │   ├── pty/                # ConPTY (Windows) & POSIX PTY (macOS/Linux)

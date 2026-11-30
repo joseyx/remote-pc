@@ -1,8 +1,9 @@
 package vpn
 
 import (
-	"bufio"
-	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,10 +12,14 @@ import (
 	"time"
 )
 
+// pipeWaitDelay bounds how long a finished windscribe-cli may keep its output pipe open (through a
+// child process) before the output read so far is returned.
+const pipeWaitDelay = 500 * time.Millisecond
+
 type Status struct {
 	Installed bool   `json:"installed"`
 	Connected bool   `json:"connected"`
-	State     string `json:"state"` // "Connected", "Disconnected", "Connecting", "Disconnecting"
+	State     string `json:"state"` // "Connected", "Disconnected", "Connecting", "Disconnecting", "Error"
 	Location  string `json:"location"`
 	IP        string `json:"ip"`
 	Protocol  string `json:"protocol"`
@@ -73,12 +78,22 @@ var AvailableProtocols = []ProtocolItem{
 	{ID: "ikev2", Name: "IKEv2", Description: "Fast reconnection", Ports: []string{"500"}},
 }
 
+// statusTTL is how long Status serves the cached result before asking the CLI again.
+const statusTTL = 25 * time.Second
+
+// statusTimeout bounds one "windscribe-cli status" run.
+const statusTimeout = 2 * time.Second
+
 type Manager struct {
 	mu         sync.RWMutex
 	cliPath    string
 	lastStatus Status
 	lastFetch  time.Time
 	isBusy     bool
+
+	// refreshMu lets one "status" run at a time. It runs without holding mu, so readers of the
+	// cached status never wait for the CLI.
+	refreshMu sync.Mutex
 }
 
 func NewManager() *Manager {
@@ -118,123 +133,99 @@ func findWindscribeCLI() string {
 	return ""
 }
 
-// runQuick runs a windscribe-cli command and waits for process exit without waiting for pipe EOF
-func (m *Manager) runQuick(timeout time.Duration, args ...string) ([]byte, error) {
-	if m.cliPath == "" {
-		return nil, exec.ErrNotFound
+// runCLI runs path with args and returns everything it wrote to stdout. A command killed at the
+// timeout is reported as an error (never as an empty, successful output). If the command exits but
+// a child process keeps the output pipe open, the output read within pipeWaitDelay is returned
+// without error.
+func runCLI(path string, timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = pipeWaitDelay
+	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // it finished; only its pipe outlived it
 	}
-
-	cmd := exec.Command(m.cliPath, args...)
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return out, fmt.Errorf("windscribe-cli %s no respondió en %s", strings.Join(args, " "), timeout)
 	}
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := cmd.Process.Wait()
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		return stdout.Bytes(), err
-	case <-time.After(timeout):
-		_ = cmd.Process.Kill()
-		return stdout.Bytes(), nil
-	}
+	return out, err
 }
 
+// Status returns the cached status, asking the CLI again once it is older than statusTTL or while
+// a connect or disconnect is running.
 func (m *Manager) Status() Status {
-	m.mu.RLock()
-	if time.Since(m.lastFetch) < 25*time.Second && !m.isBusy {
-		st := m.lastStatus
-		m.mu.RUnlock()
+	if st, ok := m.cached(); ok {
 		return st
 	}
-	m.mu.RUnlock()
-
-	return m.Refresh()
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+	if st, ok := m.cached(); ok { // refreshed while this call waited
+		return st
+	}
+	return m.refreshLocked()
 }
 
+// Refresh asks the CLI for the status now.
 func (m *Manager) Refresh() Status {
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+	return m.refreshLocked()
+}
+
+func (m *Manager) cached() (Status, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !m.lastFetch.IsZero() && time.Since(m.lastFetch) < statusTTL && !m.isBusy {
+		return m.lastStatus, true
+	}
+	return Status{}, false
+}
+
+// cli returns the CLI path, looking for it again if it was not installed before.
+func (m *Manager) cli() string {
+	m.mu.RLock()
+	p := m.cliPath
+	m.mu.RUnlock()
+	if p != "" {
+		return p
+	}
+	if p = findWindscribeCLI(); p != "" {
+		m.mu.Lock()
+		m.cliPath = p
+		m.mu.Unlock()
+	}
+	return p
+}
+
+func (m *Manager) store(st Status) Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.cliPath == "" {
-		m.cliPath = findWindscribeCLI()
-	}
-
-	if m.cliPath == "" {
-		m.lastStatus = Status{
-			Installed: false,
-			State:     "Not Installed",
-		}
-		m.lastFetch = time.Now()
-		return m.lastStatus
-	}
-
-	out, err := m.runQuick(2*time.Second, "status")
-	if err != nil && len(out) == 0 {
-		if m.isBusy {
-			return m.lastStatus
-		}
-		m.lastStatus = Status{
-			Installed: true,
-			State:     "Error",
-			Error:     err.Error(),
-		}
-		m.lastFetch = time.Now()
-		return m.lastStatus
-	}
-
-	st := Status{
-		Installed: true,
-		State:     "Disconnected",
-	}
-
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		parts := strings.SplitN(line, ":", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		key := strings.TrimSpace(parts[0])
-		val := strings.TrimSpace(parts[1])
-
-		switch strings.ToLower(key) {
-		case "connect state":
-			if strings.HasPrefix(strings.ToLower(val), "connected") {
-				st.Connected = true
-				st.State = "Connected"
-				sub := strings.SplitN(val, ":", 2)
-				if len(sub) > 1 {
-					st.Location = strings.TrimSpace(sub[1])
-				}
-			} else if strings.Contains(strings.ToLower(val), "connecting") || strings.Contains(strings.ToLower(val), "progress") {
-				st.State = "Connecting"
-			} else {
-				st.State = "Disconnected"
-			}
-		case "vpn ip":
-			st.IP = val
-		case "public ip":
-			if st.IP == "" {
-				st.IP = val
-			}
-		case "protocol":
-			st.Protocol = val
-		case "firewall state":
-			st.Firewall = val
-		}
-	}
-
 	m.lastStatus = st
 	m.lastFetch = time.Now()
 	return st
+}
+
+// refreshLocked runs "windscribe-cli status" and stores the result. The caller holds refreshMu.
+func (m *Manager) refreshLocked() Status {
+	cli := m.cli()
+	if cli == "" {
+		return m.store(Status{Installed: false, State: "Not Installed"})
+	}
+
+	out, err := runCLI(cli, statusTimeout, "status")
+	st, sawConnection := parseStatus(out)
+	if err != nil && !sawConnection {
+		m.mu.RLock()
+		busy, last := m.isBusy, m.lastStatus
+		m.mu.RUnlock()
+		if busy {
+			return last // keep "Connecting"/"Disconnecting" while the change is running
+		}
+		st = Status{Installed: true, State: "Error", Error: cliError(err, out)}
+	}
+	return m.store(st)
 }
 
 func (m *Manager) GetOptions() VpnOptions {
@@ -250,6 +241,7 @@ func (m *Manager) Connect(opts ...ConnectOptions) (Status, error) {
 		m.mu.Unlock()
 		return Status{Installed: false}, exec.ErrNotFound
 	}
+	cli := m.cliPath
 	m.isBusy = true
 	m.lastStatus.State = "Connecting"
 	current := m.lastStatus
@@ -283,7 +275,7 @@ func (m *Manager) Connect(opts ...ConnectOptions) (Status, error) {
 		}
 
 		// Run non-blocking connect (returns almost immediately with -n)
-		_, _ = m.runQuick(10*time.Second, args...)
+		_, _ = runCLI(cli, 10*time.Second, args...)
 	}()
 
 	return current, nil
@@ -295,6 +287,7 @@ func (m *Manager) Disconnect() (Status, error) {
 		m.mu.Unlock()
 		return Status{Installed: false}, exec.ErrNotFound
 	}
+	cli := m.cliPath
 	m.isBusy = true
 	m.lastStatus.State = "Disconnecting"
 	current := m.lastStatus
@@ -308,7 +301,7 @@ func (m *Manager) Disconnect() (Status, error) {
 			m.Refresh()
 		}()
 
-		_, _ = m.runQuick(10*time.Second, "disconnect")
+		_, _ = runCLI(cli, 10*time.Second, "disconnect")
 	}()
 
 	return current, nil

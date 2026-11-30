@@ -6,8 +6,8 @@ import (
 )
 
 func TestToolsCatalog(t *testing.T) {
-	if len(Tools) != 21 {
-		t.Fatalf("expected 21 tools, got %d", len(Tools))
+	if len(Tools) != 23 {
+		t.Fatalf("expected 23 tools, got %d", len(Tools))
 	}
 
 	expectedTools := map[string]bool{
@@ -32,6 +32,8 @@ func TestToolsCatalog(t *testing.T) {
 		"sync_project_tasks":        true,
 		"update_project_task":       true,
 		"start_project_task":        true,
+		"get_bubble_task":           true,
+		"update_bubble_task":        true,
 	}
 
 	seen := map[string]bool{}
@@ -112,7 +114,7 @@ func TestServerToolsValidation(t *testing.T) {
 func TestPluginDynamicTools(t *testing.T) {
 	// Without plugin enabled, GetTools() returns base Tools
 	tools := GetTools()
-	if len(tools) != 21 {
-		t.Fatalf("expected 21 default tools without plugin, got %d", len(tools))
+	if len(tools) != len(Tools) {
+		t.Fatalf("expected the %d base tools without plugin, got %d", len(Tools), len(tools))
 	}
 }

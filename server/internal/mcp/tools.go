@@ -626,6 +626,10 @@ func ExecuteTool(name string, args map[string]interface{}) (string, error) {
 		return handleStartProjectTask(args)
 	case "get_bubble_prs":
 		return handleGetBubblePRs(args)
+	case "get_bubble_task":
+		return handleGetBubbleTask(args)
+	case "update_bubble_task":
+		return handleUpdateBubbleTask(args)
 	default:
 		return "", fmt.Errorf("herramienta desconocida: %s", name)
 	}

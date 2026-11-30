@@ -56,7 +56,8 @@ data class VpnStatus(
     val location: String = "",
     val ip: String = "",
     val protocol: String = "",
-    val firewall: String = ""
+    val firewall: String = "",
+    val error: String = ""
 )
 
 @Serializable
