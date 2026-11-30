@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"orbit/internal/bubble"
 	"orbit/internal/calendar"
 	"orbit/internal/plugin"
 )
@@ -1217,8 +1218,11 @@ func handleCreateWorkspaceBubble(args map[string]interface{}) (string, error) {
 		sessionRole = strings.ToLower(strings.TrimSpace(sr))
 	}
 
-	taskStatus, _ := args["task_status"].(string)
-	taskStatus = strings.ToLower(strings.TrimSpace(taskStatus))
+	rawStatus, _ := args["task_status"].(string)
+	taskStatus, err := bubble.NormalizeTaskStatus(rawStatus)
+	if err != nil {
+		return err.Error(), nil
+	}
 	if taskStatus == "" {
 		taskStatus = "in_progress"
 	}
@@ -1343,9 +1347,9 @@ func handleUpdateWorkspaceBubble(args map[string]interface{}) (string, error) {
 	var changes []string
 
 	if ts, ok := args["task_status"].(string); ok && ts != "" {
-		normTs := strings.ToLower(strings.TrimSpace(ts))
-		if normTs == "none" {
-			normTs = ""
+		normTs, err := bubble.NormalizeTaskStatus(ts)
+		if err != nil {
+			return err.Error(), nil
 		}
 		patchBody["taskStatus"] = normTs
 		statusIcon := "⚪ Sin estado"

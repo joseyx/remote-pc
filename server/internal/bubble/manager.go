@@ -667,6 +667,13 @@ func (m *Manager) applyMetadata(b *Bubble) {
 }
 
 func (m *Manager) UpdateBubbleMetadata(id string, priority *string, customRank *int, taskStatus *string) error {
+	if taskStatus != nil {
+		normalized, err := NormalizeTaskStatus(*taskStatus)
+		if err != nil {
+			return err
+		}
+		taskStatus = &normalized
+	}
 	defer m.notifyChange() // deferred first, so it runs after the unlock
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -945,6 +952,11 @@ func (m *Manager) registerDiscoveredWorktree(wsType WorkspaceType, repoPath, wtP
 }
 
 func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
+	status, err := NormalizeTaskStatus(req.TaskStatus)
+	if err != nil {
+		return nil, err
+	}
+	req.TaskStatus = status
 	defer m.notifyChange() // deferred first, so it runs after the unlock
 	m.mu.Lock()
 	defer m.mu.Unlock()
