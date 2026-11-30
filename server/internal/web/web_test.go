@@ -205,7 +205,8 @@ func TestSidebarResizeWiring(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		return string(data)
+		// Windows checkouts may convert the assets to CRLF; the checks below use "\n".
+		return strings.ReplaceAll(string(data), "\r\n", "\n")
 	}
 	index := read("index.html")
 	aside, handle, main := strings.Index(index, "</aside>"), strings.Index(index, `id="sidebar-resizer"`), strings.Index(index, `<main class="main-workspace"`)
