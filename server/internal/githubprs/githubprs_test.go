@@ -182,7 +182,14 @@ func TestNextStatus(t *testing.T) {
 		{"open on a done bubble", StatusDone, []PR{open(78)}, "", ""},
 		{"open with an unknown status", "blocked", []PR{open(78)}, "", ""},
 		{"merged from pr_open", StatusPROpen, []PR{merged(78)}, StatusDone, "done:#78"},
-		{"merged from in_progress", "in_progress", []PR{merged(78)}, StatusDone, "done:#78"},
+		// Only pr_open moves to done: a merged PR never closes a bubble still being worked on.
+		{"merged while in_progress", "in_progress", []PR{merged(78)}, "", ""},
+		{"merged with no status", "", []PR{merged(78)}, "", ""},
+		{"merged while pending", "pending", []PR{merged(78)}, "", ""},
+		{"merged while queued", "queued", []PR{merged(78)}, "", ""},
+		{"merged while review", "review", []PR{merged(78)}, "", ""},
+		{"hotfix: commits added after both PRs merged, bubble back in progress", "in_progress", []PR{merged(41), merged(40)}, "", ""},
+		{"merged and closed while in_progress", "in_progress", []PR{merged(7), closed(6)}, "", ""},
 		{"hotfix: one merged, one open", StatusPROpen, []PR{merged(41), open(40)}, "", ""},
 		{"hotfix: one merged, one open, from review", "review", []PR{merged(41), open(40)}, StatusPROpen, "pr_open:#40"},
 		{"hotfix: both merged", StatusPROpen, []PR{merged(41), merged(40)}, StatusDone, "done:#40,#41"},
@@ -545,14 +552,28 @@ func TestPollerFindsPRsAndMovesStatuses(t *testing.T) {
 		t.Errorf("notify = %d, want 1", *f.notify)
 	}
 
-	// Both hotfix PRs merged: done. Feature A merged too.
+	// Both hotfix PRs merged: done. Feature A merged too. Bubble X (no status, never pr_open) gets
+	// a merged PR: it is not closed.
 	f.gh.set(repo, "hotfix/b", PR{Number: 41, State: StateMerged}, PR{Number: 40, State: StateMerged})
 	f.gh.set(repo, "feature/a", PR{Number: 78, State: StateMerged})
+	f.gh.set(repo, "feature/x", PR{Number: 90, State: StateMerged})
 	if _, err := f.p.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.bubbles.status("app-hotfix") != StatusDone || f.bubbles.status("app-feat") != StatusDone {
 		t.Fatalf("hotfix = %q, feat = %q; want both done", f.bubbles.status("app-hotfix"), f.bubbles.status("app-feat"))
+	}
+	if got := f.bubbles.status("app2-x"); got != "" {
+		t.Fatalf("a merged PR moved a bubble that was never pr_open: %q", got)
+	}
+
+	// Work added to the hotfix after its PRs merged: back in progress, the merged PRs leave it alone.
+	f.bubbles.setStatus("app-hotfix", "in_progress")
+	if _, err := f.p.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.bubbles.status("app-hotfix"); got != "in_progress" {
+		t.Fatalf("reopened hotfix moved to %q", got)
 	}
 
 	// A bubble that is deleted is pruned from the store.

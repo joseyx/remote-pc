@@ -126,7 +126,7 @@ var defaultRegistry = []PluginInfo{
 		ID:   "github_prs",
 		Name: "PRs de GitHub",
 		Description: "Busca con GitHub CLI (gh) las PRs de la rama de cada bubble cuyo repo esté en github.com y las muestra en su tarjeta (🔀 #78). " +
-			"Puede mover el estado de la bubble: 🔀 PR abierta al abrir una PR y ✅ Finalizada cuando todas sus PRs se mergean. " +
+			"Puede mover el estado de la bubble: 🔀 PR abierta al abrir una PR, y de ahí a ✅ Finalizada cuando sus PRs se mergean. " +
 			"Usa la sesión de «gh auth login»: no guarda ningún token. Expone get_bubble_prs a Claude Code.",
 		Icon:            "🔀",
 		Category:        "Productividad",
@@ -151,7 +151,7 @@ var defaultRegistry = []PluginInfo{
 				Label:   "Mover el estado de la bubble según sus PRs",
 				Type:    "checkbox",
 				Default: true,
-				Help:    "🔀 PR abierta cuando tiene una PR abierta y ✅ Finalizada cuando no le queda ninguna abierta y al menos una está mergeada (las cerradas sin mergear se ignoran). Nunca retrocede, no toca una bubble finalizada y, si cambias el estado a mano, lo respeta hasta que cambien sus PRs.",
+				Help:    "🔀 PR abierta cuando tiene una PR abierta, y de 🔀 PR abierta a ✅ Finalizada cuando no le queda ninguna abierta y al menos una está mergeada (las cerradas sin mergear se ignoran). Una bubble en curso, pendiente, en cola o por entregar nunca se finaliza sola. Nunca retrocede, no toca una bubble finalizada y, si cambias el estado a mano, lo respeta hasta que cambien sus PRs.",
 			},
 		},
 	},
