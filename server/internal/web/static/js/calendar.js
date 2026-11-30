@@ -796,7 +796,7 @@ function resumeTaskFromHandoff(bubbleId, taskName, pendingText) {
     if (bubbleId) {
         const target = allBubbles.find(b => b.id === bubbleId);
         if (target) {
-            selectBubble(target);
+            selectBubble(target.id);
             switchWorkspaceTab('terminal');
             showToast(`Tarea seleccionada: ${taskName}. Retomando pendientes.`);
             return;
@@ -1098,7 +1098,7 @@ function closeEndOfDayModal() {
 
 function selectBubbleById(id) {
     const target = allBubbles.find(b => b.id === id);
-    if (target) selectBubble(target);
+    if (target) selectBubble(target.id);
 }
 
 async function disconnectVpnFromEod() {
