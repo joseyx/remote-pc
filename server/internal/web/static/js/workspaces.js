@@ -451,9 +451,12 @@ function openTaskStatusPicker(e, bubbleId) {
     if (left + menuWidth > window.innerWidth - 10) {
         left = window.innerWidth - menuWidth - 10;
     }
+    // Measure the menu (it is visible now) instead of assuming its height: a fixed value
+    // goes stale whenever a status is added and the last options fall off-screen.
+    const menuHeight = menu.offsetHeight || 280;
     let top = rect.bottom + 4;
-    if (top + 230 > window.innerHeight) {
-        top = Math.max(10, rect.top - 230);
+    if (top + menuHeight > window.innerHeight - 10) {
+        top = Math.max(10, rect.top - menuHeight - 4);
     }
     menu.style.left = `${Math.max(10, left)}px`;
     menu.style.top = `${Math.max(10, top)}px`;
