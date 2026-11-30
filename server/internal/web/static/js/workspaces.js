@@ -57,7 +57,7 @@ function renderWorkspaceTabs() {
 
     html += `
         <button class="ws-tab-btn ws-tab-add" onclick="openWorkspacesModal()" title="Gestionar y Añadir Workspaces" style="color: var(--accent); font-weight: 700;">
-            ⚙️ Proyectos
+            ⚙️ Workspaces
         </button>
     `;
 

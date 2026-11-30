@@ -611,6 +611,18 @@ func ExecuteTool(name string, args map[string]interface{}) (string, error) {
 		return handleGetClickUpMentions(args)
 	case "mark_clickup_mention_done":
 		return handleMarkClickUpMentionDone(args)
+	case "list_projects":
+		return handleListProjects(args)
+	case "get_project":
+		return handleGetProject(args)
+	case "save_project":
+		return handleSaveProject(args)
+	case "sync_project_tasks":
+		return handleSyncProjectTasks(args)
+	case "update_project_task":
+		return handleUpdateProjectTask(args)
+	case "start_project_task":
+		return handleStartProjectTask(args)
 	default:
 		return "", fmt.Errorf("herramienta desconocida: %s", name)
 	}

@@ -100,7 +100,9 @@ claude mcp list
 # orbit: C:\...\orbit.exe mcp - √ Connected
 ```
 
-### Catálogo de Herramientas MCP (10 Herramientas Nativas)
+### Catálogo de Herramientas MCP (21 Herramientas Base)
+
+Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin está activo.
 
 | Herramienta | Descripción |
 | :--- | :--- |
@@ -114,6 +116,59 @@ claude mcp list
 | `list_workspace_bubbles` | Lista todos los workspace bubbles, ramas Git, puertos dev y esquemas de BD. |
 | `get_bubble_context` | Obtiene el estado Git detallado (rama, commits ahead/behind, archivos modificados) de la tarea actual. |
 | `create_workspace_bubble` | Crea un nuevo worktree y branch aislado para una tarea (soporta Aditum y Brif). |
+| `list_workspaces` | Lista los workspaces (repositorios) registrados con su ruta y rama base. |
+| `update_workspace_bubble` | Cambia el estado de ciclo de vida o la prioridad de una bubble. |
+| `start_project_server` | Inicia el servidor de desarrollo del workspace o bubble en una terminal de Orbit. |
+| `get_project_server_status` | Indica si el servidor de desarrollo está corriendo, con su puerto y logs recientes. |
+| `stop_project_server` | Detiene el servidor de desarrollo. |
+| `list_projects` | Lista los proyectos con su progreso y cuántas tareas están listas para empezar. |
+| `get_project` | Muestra un proyecto: progreso por fase, «Listas para empezar», bloqueadas o en espera, y tabla de tareas con su bubble. |
+| `save_project` | Crea un proyecto o reemplaza su definición desde un JSON (importación inicial o reimportación). |
+| `sync_project_tasks` | Aplica los estados que el agente leyó del tracker externo (`pending`, `in_progress`, `review`, `done`, `blocked`). |
+| `update_project_task` | Cambia una tarea: estado, dependencias, notas locales o una espera con motivo y fecha. |
+| `start_project_task` | Crea la bubble de una tarea con el prefijo de rama y la rama base de su fase. |
+
+---
+
+## 🗂️ Proyectos: fases, dependencias y tareas listas para empezar
+
+Un **proyecto** agrupa el trabajo de un workspace: `Workspace → Proyecto → Fases → Tareas → bubble`. El tracker del equipo (Notion, Jira, Linear…) sigue siendo la fuente de verdad de los estados; Orbit agrega lo que el tracker no resuelve bien: dependencias entre tareas, esperas, qué tarea está lista para empezar y el enlace con la bubble donde se trabaja.
+
+- **Fases** con orden, criterios de salida y la convención de ramas de sus tareas: `branchPrefix` (`hotfix`, `feature` o vacío = la del workspace) y `baseBranch` (vacío = la del workspace).
+- **Tareas** con clave única (`F0-01`), ID del ticket (`PRJ-101`, se usa en el nombre de la rama), estado normalizado (`pending`, `in_progress`, `review`, `done`, `blocked`) más la etiqueta original del tracker, dependencias (por clave o por ticket), prioridad, enlace, notas locales y una **espera** opcional (motivo y fecha «hasta»).
+- Una tarea está **lista** cuando está pendiente, todas sus dependencias conocidas están hechas y no tiene una espera activa. Las tareas `external` representan dependencias fuera del proyecto: no tienen fase ni cuentan en el progreso.
+- Cada tarea se enlaza sola con su bubble cuando el ID del ticket aparece como palabra completa en la rama o el nombre de la bubble (`PRJ-101` coincide con `hotfix/PRJ-101` y `hotfix/PRJ-101-PRJ-205`, no con `PRJ-1010`).
+- **▶ Crear bubble** (o `start_project_task`) crea el worktree con la rama de la fase: `hotfix/PRJ-101` o `feature/PRJ-101` (en Brif, `fix/` y `feat/`), desde la rama base de la fase, con un `TASK.md` con el título, resumen y enlace del ticket.
+- En el Cockpit, el botón **🗂️ Proyectos** del encabezado muestra cuántas tareas están listas y abre un panel con el progreso por fase, «Listas para empezar», las externas, y edición rápida del estado y de las esperas. (La gestión de repositorios pasó a llamarse **⚙️ Workspaces**.)
+- Los datos viven en `data/projects.json`; la API es `/api/projects` y cada cambio se avisa en vivo por `/ws/events` (`projects`).
+
+### Flujo con un agente como puente
+
+Orbit no se conecta al tracker. Un agente (Claude Code, por ejemplo) lee el tracker con su propio conector y le pasa a Orbit los datos normalizados por MCP:
+
+1. **Importar una vez** con `save_project`:
+
+   ```json
+   {
+     "id": "demo",
+     "workspace": "demo",
+     "name": "Demo",
+     "phases": [
+       { "id": "F0", "name": "Fase 0", "branchPrefix": "hotfix", "baseBranch": "main", "exitCriteria": ["Todo desplegado"] },
+       { "id": "F1", "name": "Fase 1", "branchPrefix": "feature" }
+     ],
+     "tasks": [
+       { "key": "F0-01", "externalId": "PRJ-101", "title": "Preparar la base", "phaseId": "F0" },
+       { "key": "F0-02", "externalId": "PRJ-102", "title": "Migrar datos", "phaseId": "F0", "dependsOn": ["F0-01", "EXT-1"] },
+       { "key": "EXT-1", "title": "Acceso de otro equipo", "external": true }
+     ]
+   }
+   ```
+
+2. **Sincronizar** cuando haga falta con `sync_project_tasks`: el agente traduce cada estado del tracker (por ejemplo «En QA» → `review`) y manda la etiqueta original en `external_status`.
+3. **Elegir y arrancar**: `get_project` muestra las tareas listas; `start_project_task` (o el botón del panel) crea su bubble.
+
+Reimportar con `save_project` no pisa lo local: las tareas que ya existían conservan su espera y sus notas si el JSON no las trae, y su estado si se omite `status`.
 
 ---
 
@@ -236,8 +291,9 @@ remote-pc/
 │   │   ├── config/             # Carga y resolución central de datos (data/)
 │   │   ├── git/                # Helpers de Git (status, diff, branch, log)
 │   │   ├── installer/          # Registro de Windows y symlinks Unix (~/.local/bin)
-│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (10 herramientas)
+│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (21 herramientas base)
 │   │   ├── obsidian/           # Búsqueda y lectura de Vaults de Obsidian
+│   │   ├── project/            # Proyectos: fases, tareas, dependencias, esperas y enlace con bubbles
 │   │   ├── pty/                # ConPTY (Windows) & POSIX PTY (macOS/Linux)
 │   │   ├── session/            # Gestor de terminales, buffer circular y persistencia
 │   │   ├── system/             # Monitor de CPU/RAM multiplataforma (Win32, sysctl, proc)
@@ -253,6 +309,7 @@ remote-pc/
 ├── data/                       # [IGNORADO EN GIT] Almacenamiento central de runtime
 │   ├── calendar_notes/         # Notas markdown diarias y handoffs_registry.json
 │   ├── bubbles_metadata.json   # Metadatos, prioridades y orden de bubbles
+│   ├── projects.json           # Proyectos, fases, tareas, dependencias y esperas
 │   ├── sessions_state.json     # Historial persistente de terminales
 │   └── server.config.json      # Configuración de puerto y token de la máquina
 ├── dist/                       # [IGNORADO EN GIT] Instalador empaquetado (Orbit-Setup.exe)
