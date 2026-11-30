@@ -80,7 +80,8 @@ function buildCmdPaletteItems() {
     }
     cmdPaletteItems.push(
         { cat: 'Workspaces', title: 'Ver Todos los Workspaces', desc: 'Mostrar todas las tareas', icon: '🌐', shortcut: '', action: () => { setWorkspaceFilter('all'); closeCommandPalette(); } },
-        { cat: 'Workspaces', title: 'Gestionar Workspaces y Proyectos', desc: 'Añadir o configurar proyectos en Orbit', icon: '⚙️', shortcut: '', action: () => { closeCommandPalette(); openWorkspacesModal(); } }
+        { cat: 'Workspaces', title: 'Gestionar Workspaces', desc: 'Añadir o configurar los repositorios registrados en Orbit', icon: '⚙️', shortcut: '', action: () => { closeCommandPalette(); openWorkspacesModal(); } },
+        { cat: 'Proyectos', title: 'Abrir proyectos', desc: 'Fases, dependencias y tareas listas para empezar', icon: '🗂️', shortcut: '', action: () => { closeCommandPalette(); openProjectsPanel(); } }
     );
 
     // 4. Terminal & Shell actions

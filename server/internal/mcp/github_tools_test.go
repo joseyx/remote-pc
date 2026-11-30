@@ -14,6 +14,7 @@ func TestGitHubPRToolIsPluginGated(t *testing.T) {
 	defer plugin.SetGlobalManager(prev)
 
 	mgr := plugin.NewManager(t.TempDir()) // becomes the global manager
+	baseTools := len(Tools)               // the base catalog is pinned in mcp_test.go
 	has := func() bool {
 		for _, tool := range GetTools() {
 			if tool.Name == "get_bubble_prs" {
@@ -31,8 +32,8 @@ func TestGitHubPRToolIsPluginGated(t *testing.T) {
 	if !has() {
 		t.Fatal("get_bubble_prs must be listed while the plugin is on")
 	}
-	if len(Tools) != 15 {
-		t.Fatalf("plugin tools must not change the base catalog, got %d", len(Tools))
+	if len(Tools) != baseTools {
+		t.Fatalf("plugin tools must not change the base catalog: %d before, %d after", baseTools, len(Tools))
 	}
 	for _, tool := range GitHubPRTools {
 		if schema, ok := tool.InputSchema.(map[string]interface{}); !ok || schema["type"] != "object" || tool.Description == "" {

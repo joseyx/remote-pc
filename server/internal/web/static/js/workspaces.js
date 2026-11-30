@@ -57,7 +57,7 @@ function renderWorkspaceTabs() {
 
     html += `
         <button class="ws-tab-btn ws-tab-add" onclick="openWorkspacesModal()" title="Gestionar y Añadir Workspaces" style="color: var(--accent); font-weight: 700;">
-            ⚙️ Proyectos
+            ⚙️ Workspaces
         </button>
     `;
 
@@ -247,63 +247,78 @@ function renderBubblesList() {
         return;
     }
 
-    container.innerHTML = filtered.map(b => {
-        const isActive = currentBubble && currentBubble.id === b.id;
-        const devRunning = b.devRunning;
-        const isWorktree = b.isWorktree;
-        const bSessions = getBubbleSessions(b);
-        const hasTerms = bSessions.length > 0;
-        const claudeCount = bSessions.filter(s => s.role === 'claude').length;
-        const pInfo = getPriorityInfo(b.priority);
-        const sInfo = getTaskStatusInfo(b.taskStatus);
-        const isCustom = bubbleSortMode === 'custom';
+    // "Agrupar por proyecto" splits the list, already in the chosen sort order, into one section per
+    // project (project-sidebar.js); each section keeps that order.
+    if (groupBubblesByProject && typeof renderProjectGroupedHtml === 'function') {
+        container.innerHTML = renderProjectGroupedHtml(filtered, renderBubbleCardHtml);
+    } else {
+        container.innerHTML = filtered.map(renderBubbleCardHtml).join('');
+    }
+    if (typeof renderBubblePRBadges === 'function') renderBubblePRBadges(container);
+}
 
-        return `
-            <div class="bubble-card ${isActive ? 'active' : ''} ${isCustom ? 'is-draggable' : ''}" 
-                 id="bubble-card-${b.id}"
-                 draggable="${isCustom ? 'true' : 'false'}"
-                 ondragstart="onBubbleDragStart(event, '${b.id}')"
-                 ondragover="onBubbleDragOver(event)"
-                 ondragleave="onBubbleDragLeave(event)"
-                 ondrop="onBubbleDrop(event, '${b.id}')"
-                 ondragend="onBubbleDragEnd(event)"
-                 onclick="selectBubble('${b.id}')">
-                <div class="bubble-card-top">
-                    <div class="bubble-card-title">
-                        ${isCustom ? `<span class="card-drag-handle" title="Arrastrar para ordenar">⠿</span>` : ''}
-                        <span class="badge-ws ${b.workspace}">${b.workspace}</span>
-                        <span class="bubble-name" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</span>
-                    </div>
-                    <div class="bubble-card-status-group">
-                        <span class="badge-task-status ${sInfo.class}" onclick="openTaskStatusPicker(event, '${b.id}')" title="Estado: ${sInfo.label} (Clic para cambiar)">
-                            ${sInfo.icon} ${sInfo.shortLabel}
-                        </span>
-                        <span class="badge-priority ${pInfo.class}" onclick="openPriorityPicker(event, '${b.id}')" title="Prioridad Notion: ${pInfo.label} (Clic para cambiar)">
-                            ${pInfo.icon} ${b.priority || 'P-'}
-                        </span>
-                        <span class="badge-dev ${devRunning ? 'running' : 'stopped'}">
-                            ${devRunning ? '● DEV' : '○ OFF'}
-                        </span>
-                    </div>
+// Cards are dragged to reorder only in the manual sort, and not while grouped by project (a card
+// would move across sections it does not belong to).
+function bubbleDragEnabled() {
+    return bubbleSortMode === 'custom' && !groupBubblesByProject;
+}
+
+function renderBubbleCardHtml(b) {
+    const isActive = currentBubble && currentBubble.id === b.id;
+    const devRunning = b.devRunning;
+    const isWorktree = b.isWorktree;
+    const bSessions = getBubbleSessions(b);
+    const hasTerms = bSessions.length > 0;
+    const claudeCount = bSessions.filter(s => s.role === 'claude').length;
+    const pInfo = getPriorityInfo(b.priority);
+    const sInfo = getTaskStatusInfo(b.taskStatus);
+    const isCustom = bubbleDragEnabled();
+
+    return `
+        <div class="bubble-card ${isActive ? 'active' : ''} ${isCustom ? 'is-draggable' : ''}" 
+             id="bubble-card-${b.id}"
+             draggable="${isCustom ? 'true' : 'false'}"
+             ondragstart="onBubbleDragStart(event, '${b.id}')"
+             ondragover="onBubbleDragOver(event)"
+             ondragleave="onBubbleDragLeave(event)"
+             ondrop="onBubbleDrop(event, '${b.id}')"
+             ondragend="onBubbleDragEnd(event)"
+             onclick="selectBubble('${b.id}')">
+            <div class="bubble-card-top">
+                <div class="bubble-card-title">
+                    ${isCustom ? `<span class="card-drag-handle" title="Arrastrar para ordenar">⠿</span>` : ''}
+                    <span class="badge-ws ${b.workspace}">${b.workspace}</span>
+                    <span class="bubble-name" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</span>
                 </div>
-                <div class="bubble-card-meta">
-                    <span class="bubble-card-badges">
-                        <span class="badge-port">:${b.port || (b.workspace === 'aditum' ? '8080' : '8000')}</span>
-                        <span style="color: ${isWorktree ? 'var(--accent)' : 'var(--purple)'};">${isWorktree ? 'worktree' : 'linear'}</span>
+                <div class="bubble-card-status-group">
+                    <span class="badge-task-status ${sInfo.class}" onclick="openTaskStatusPicker(event, '${b.id}')" title="Estado: ${sInfo.label} (Clic para cambiar)">
+                        ${sInfo.icon} ${sInfo.shortLabel}
                     </span>
-                    <div class="bubble-card-meta-right">
-                        ${hasTerms ? `
-                            <span class="badge-term-active" title="${bSessions.length} terminal(es) abierta(s)">
-                                💻 ${bSessions.length}${claudeCount > 0 ? ` 🤖${claudeCount}` : ''}
-                            </span>
-                        ` : ''}
-                        <span class="bubble-card-branch" title="${escapeHtml(b.branch)}">${escapeHtml(b.branch)}</span>
-                    </div>
+                    <span class="badge-priority ${pInfo.class}" onclick="openPriorityPicker(event, '${b.id}')" title="Prioridad Notion: ${pInfo.label} (Clic para cambiar)">
+                        ${pInfo.icon} ${b.priority || 'P-'}
+                    </span>
+                    <span class="badge-dev ${devRunning ? 'running' : 'stopped'}">
+                        ${devRunning ? '● DEV' : '○ OFF'}
+                    </span>
                 </div>
             </div>
-        `;
-    }).join('');
-    if (typeof renderBubblePRBadges === 'function') renderBubblePRBadges(container);
+            <div class="bubble-card-meta">
+                <span class="bubble-card-badges">
+                    <span class="badge-port">:${b.port || (b.workspace === 'aditum' ? '8080' : '8000')}</span>
+                    <span style="color: ${isWorktree ? 'var(--accent)' : 'var(--purple)'};">${isWorktree ? 'worktree' : 'linear'}</span>
+                </span>
+                <div class="bubble-card-meta-right">
+                    ${hasTerms ? `
+                        <span class="badge-term-active" title="${bSessions.length} terminal(es) abierta(s)">
+                            💻 ${bSessions.length}${claudeCount > 0 ? ` 🤖${claudeCount}` : ''}
+                        </span>
+                    ` : ''}
+                    <span class="bubble-card-branch" title="${escapeHtml(b.branch)}">${escapeHtml(b.branch)}</span>
+                </div>
+            </div>
+            ${typeof projectChipHtml === 'function' ? projectChipHtml(b) : ''}
+        </div>
+    `;
 }
 
 // Bubble Sort Modes & Controls
@@ -313,7 +328,9 @@ function setBubbleSortMode(mode) {
     updateSortBarUI();
     renderBubblesList();
     if (mode === 'custom') {
-        showToast("Modo manual: arrastra las tarjetas para ordenar");
+        showToast(groupBubblesByProject
+            ? "Orden manual por sección; para arrastrar, desactiva «Agrupar por proyecto»"
+            : "Modo manual: arrastra las tarjetas para ordenar");
     } else if (mode === 'priority') {
         showToast("Ordenado por prioridad de Notion");
     } else if (mode === 'status') {
@@ -323,11 +340,33 @@ function setBubbleSortMode(mode) {
     }
 }
 
+function toggleGroupByProject() {
+    groupBubblesByProject = !groupBubblesByProject;
+    try { localStorage.setItem(GROUP_BY_PROJECT_KEY, groupBubblesByProject ? '1' : '0'); } catch (e) { /* this page only */ }
+    updateSortBarUI();
+    renderBubblesList();
+    showToast(groupBubblesByProject ? "Agrupado por proyecto" : "Sin agrupar");
+}
+
 function updateSortBarUI() {
     ['alpha', 'priority', 'status', 'custom'].forEach(m => {
         const btn = document.getElementById(`sort-chip-${m}`);
         if (btn) btn.classList.toggle('active', bubbleSortMode === m);
     });
+    const manual = document.getElementById('sort-chip-custom');
+    if (manual) {
+        manual.title = groupBubblesByProject
+            ? 'Orden manual dentro de cada proyecto (arrastrar se desactiva mientras se agrupa por proyecto)'
+            : 'Orden Manual (Arrastrar para ordenar)';
+    }
+    const group = document.getElementById('btn-group-by-project');
+    if (group) {
+        group.classList.toggle('active', groupBubblesByProject);
+        group.setAttribute('aria-pressed', groupBubblesByProject ? 'true' : 'false');
+        group.title = groupBubblesByProject
+            ? 'Agrupado por proyecto (clic para quitar). Cada sección sigue el orden elegido.'
+            : 'Agrupar por proyecto: una sección plegable por proyecto, con el orden elegido';
+    }
 }
 
 // Priority Picker
@@ -519,7 +558,7 @@ async function selectTaskStatus(taskStatus) {
 
 // Drag and Drop for Custom Sorting
 function onBubbleDragStart(e, bubbleId) {
-    if (bubbleSortMode !== 'custom') return;
+    if (!bubbleDragEnabled()) return;
     draggedBubbleId = bubbleId;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', bubbleId);
@@ -530,7 +569,7 @@ function onBubbleDragStart(e, bubbleId) {
 }
 
 function onBubbleDragOver(e) {
-    if (bubbleSortMode !== 'custom' || !draggedBubbleId) return;
+    if (!bubbleDragEnabled() || !draggedBubbleId) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     const card = e.currentTarget;
@@ -563,7 +602,7 @@ function onBubbleDragEnd(e) {
 }
 
 async function onBubbleDrop(e, targetBubbleId) {
-    if (bubbleSortMode !== 'custom' || !draggedBubbleId) return;
+    if (!bubbleDragEnabled() || !draggedBubbleId) return;
     e.preventDefault();
     e.stopPropagation();
 

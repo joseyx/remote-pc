@@ -119,6 +119,7 @@ async function fetchSessions() {
 window.addEventListener('DOMContentLoaded', async () => {
     applyTerminalFontSize();
     updateSortBarUI();
+    initSidebarResize();
     initSplitResizer();
     initTerminalResizeObserver();
     initSysStatsDrag();
@@ -126,6 +127,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     connectEventsChannel();
     loadPlugins();
     initClickUpInbox();
+    initProjectsPanel();
     initGitHubPRs();
     checkForUpdates(true);
     setInterval(fetchServerAndSessions, 3500);
@@ -233,6 +235,7 @@ const eventRefreshState = {
     sessions: { running: false, again: false },
     workspaces: { running: false, again: false },
     clickup: { running: false, again: false },
+    projects: { running: false, again: false },
     github: { running: false, again: false },
 };
 
@@ -257,6 +260,7 @@ function connectEventsChannel() {
         refreshFromEvent('bubbles');
         refreshFromEvent('sessions');
         refreshFromEvent('clickup');
+        refreshFromEvent('projects');
         refreshFromEvent('github');
     };
     ws.onmessage = (ev) => {
@@ -283,11 +287,15 @@ async function refreshFromEvent(kind) {
         do {
             st.again = false;
             if (kind === 'bubbles') {
+                const before = lastBubblesJson;
                 await fetchBubbles({ onlyIfChanged: true });
+                // The open project shows each task's bubble: follow real changes only.
+                if (lastBubblesJson !== before) onProjectsBubblesChanged();
                 if (githubPRsReport.enabled) await refreshGitHubPRs(); // added/removed bubbles
             }
             else if (kind === 'workspaces') await fetchWorkspaces({ onlyIfChanged: true });
             else if (kind === 'clickup') await refreshClickUpMentions();
+            else if (kind === 'projects') await refreshProjects();
             else if (kind === 'github') await refreshGitHubPRs();
             else await fetchSessions();
         } while (st.again);
