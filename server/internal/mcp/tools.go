@@ -624,6 +624,8 @@ func ExecuteTool(name string, args map[string]interface{}) (string, error) {
 		return handleUpdateProjectTask(args)
 	case "start_project_task":
 		return handleStartProjectTask(args)
+	case "get_bubble_prs":
+		return handleGetBubblePRs(args)
 	default:
 		return "", fmt.Errorf("herramienta desconocida: %s", name)
 	}
@@ -1109,6 +1111,13 @@ func handleGetBubbleContext(args map[string]interface{}) (string, error) {
 	}
 	if ts, ok := matched["taskStatus"].(string); ok && ts != "" {
 		lines = append(lines, fmt.Sprintf("- **Estado de la tarea:** `%s`", ts))
+	}
+	currentBranch := gitSt.Branch
+	if currentBranch == "" {
+		currentBranch, _ = matched["branch"].(string)
+	}
+	if prs := bubblePRsContextLine(bID, currentBranch); prs != "" {
+		lines = append(lines, prs)
 	}
 
 	if gitSt.Branch != "" {
@@ -1901,6 +1910,9 @@ func GetTools() []Tool {
 	}
 	if mgr != nil && mgr.IsEnabled(clickupPluginID) {
 		base = append(base, ClickUpTools...)
+	}
+	if mgr != nil && mgr.IsEnabled(githubPRsPluginID) {
+		base = append(base, GitHubPRTools...)
 	}
 	return base
 }

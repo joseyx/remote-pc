@@ -57,6 +57,8 @@ func TestHandler(t *testing.T) {
 		"/js/project-sidebar.js",
 		"/js/sidebar-resize.js",
 		"/css/projects.css",
+		"/js/github.js",
+		"/css/github.css",
 	}
 
 	for _, p := range paths {
@@ -95,6 +97,41 @@ func TestPROpenStatusIsWired(t *testing.T) {
 				t.Errorf("%s should contain %q", path, want)
 			}
 		}
+	}
+}
+
+// The GitHub PR badge ("github_prs" plugin) must be loaded, called from the card and the header,
+// refreshed on the "github" hint and offered in the palette. Its text comes from GitHub, so the
+// file never uses innerHTML.
+func TestGitHubPRBadgeIsWired(t *testing.T) {
+	isolateStaticOverrides(t)
+	get := func(path string) string {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected status 200 for %s, got %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	checks := map[string][]string{
+		"/":                 {`src="js/github.js?v=`, `href="css/github.css?v=`},
+		"/js/github.js":     {"function renderBubblePRBadges", "function renderActiveBubblePRBadge", "e.stopPropagation()", "rel = 'noopener noreferrer'", "/api/github/prs/refresh"},
+		"/js/workspaces.js": {"renderBubblePRBadges(container)", "renderActiveBubblePRBadge()"},
+		"/js/app.js":        {"github: { running: false, again: false }", "kind === 'github'", "initGitHubPRs()"},
+		"/js/palette.js":    {"Revisar PRs de GitHub", "triggerGitHubPRsRefresh()"},
+		"/css/github.css":   {".badge-gh-pr.gh-open", ".badge-gh-pr.gh-draft", ".badge-gh-pr.gh-approved", ".badge-gh-pr.gh-changes", ".badge-gh-pr.gh-merged", ".badge-gh-pr.gh-closed"},
+	}
+	for path, wants := range checks {
+		body := get(path)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s should contain %q", path, want)
+			}
+		}
+	}
+	if strings.Contains(get("/js/github.js"), "innerHTML") {
+		t.Error("github.js must build the badge with textContent, never innerHTML")
 	}
 }
 

@@ -592,6 +592,26 @@ func (m *Manager) ListBubbles() []*Bubble {
 	return res
 }
 
+// SnapshotBubbles returns value copies of the bubbles taken under the lock, so a background
+// reader (e.g. the GitHub PR poller) never races with UpdateBubbleMetadata. Unlike ListBubbles it
+// is unsorted; Metadata is cloned too.
+func (m *Manager) SnapshotBubbles() []Bubble {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	res := make([]Bubble, 0, len(m.bubbles))
+	for _, b := range m.bubbles {
+		cp := *b
+		if b.Metadata != nil {
+			cp.Metadata = make(map[string]string, len(b.Metadata))
+			for k, v := range b.Metadata {
+				cp.Metadata[k] = v
+			}
+		}
+		res = append(res, cp)
+	}
+	return res
+}
+
 // SetOnChange registers the callback notified after bubbles or workspaces change.
 func (m *Manager) SetOnChange(fn func()) {
 	m.onChange.Store(&fn)

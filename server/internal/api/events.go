@@ -28,6 +28,8 @@ const (
 	// eventKindProjects: a project, task status or wait changed (or a task got its bubble); the page
 	// fetches /api/projects (and the open project).
 	eventKindProjects = "projects"
+	// eventKindGitHub: the GitHub PR poller found new or changed PRs; the page fetches /api/github/prs.
+	eventKindGitHub = "github"
 
 	// eventCoalesceWindow merges the bursts a single operation produces (creating a bubble rescans
 	// worktrees, then spawns its terminal) into one hint per kind.

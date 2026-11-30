@@ -100,12 +100,18 @@ func (s *Server) StartBackgroundJobs() {
 	if s.clickupPoller != nil {
 		s.clickupPoller.Start()
 	}
+	if s.githubPoller != nil {
+		s.githubPoller.Start()
+	}
 }
 
 // StopBackgroundJobs stops them, cancelling work in flight.
 func (s *Server) StopBackgroundJobs() {
 	if s.clickupPoller != nil {
 		s.clickupPoller.Stop()
+	}
+	if s.githubPoller != nil {
+		s.githubPoller.Stop()
 	}
 }
 

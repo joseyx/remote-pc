@@ -234,6 +234,7 @@ async function togglePluginState(pluginId, isChecked) {
 
         renderPluginsList();
         if (pluginId === 'clickup' && typeof refreshClickUpInbox === 'function') refreshClickUpInbox();
+        if (pluginId === 'github_prs' && typeof onGitHubPluginChanged === 'function') onGitHubPluginChanged(isChecked);
 
         if (typeof showToast === 'function') {
             showToast(isChecked ? `Plugin "${p ? p.name : pluginId}" activado` : `Plugin desactivado`, "info");
@@ -293,6 +294,7 @@ async function savePluginConfig(pluginId) {
         togglePluginConfigPanel(pluginId);
         await loadPlugins();
         if (pluginId === 'clickup' && typeof refreshClickUpInbox === 'function') refreshClickUpInbox();
+        if (pluginId === 'github_prs' && typeof refreshGitHubPRs === 'function') refreshGitHubPRs();
 
         if (typeof showToast === 'function') {
             showToast("Configuración guardada exitosamente", "success");

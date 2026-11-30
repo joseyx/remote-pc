@@ -128,6 +128,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     loadPlugins();
     initClickUpInbox();
     initProjectsPanel();
+    initGitHubPRs();
     checkForUpdates(true);
     setInterval(fetchServerAndSessions, 3500);
     setInterval(fetchSystemStats, 5000);
@@ -235,6 +236,7 @@ const eventRefreshState = {
     workspaces: { running: false, again: false },
     clickup: { running: false, again: false },
     projects: { running: false, again: false },
+    github: { running: false, again: false },
 };
 
 function isEventsChannelLive() {
@@ -259,6 +261,7 @@ function connectEventsChannel() {
         refreshFromEvent('sessions');
         refreshFromEvent('clickup');
         refreshFromEvent('projects');
+        refreshFromEvent('github');
     };
     ws.onmessage = (ev) => {
         let msg;
@@ -288,10 +291,12 @@ async function refreshFromEvent(kind) {
                 await fetchBubbles({ onlyIfChanged: true });
                 // The open project shows each task's bubble: follow real changes only.
                 if (lastBubblesJson !== before) onProjectsBubblesChanged();
+                if (githubPRsReport.enabled) await refreshGitHubPRs(); // added/removed bubbles
             }
             else if (kind === 'workspaces') await fetchWorkspaces({ onlyIfChanged: true });
             else if (kind === 'clickup') await refreshClickUpMentions();
             else if (kind === 'projects') await refreshProjects();
+            else if (kind === 'github') await refreshGitHubPRs();
             else await fetchSessions();
         } while (st.again);
     } finally {

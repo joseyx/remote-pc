@@ -26,6 +26,7 @@ import (
 	"orbit/internal/daemon"
 	"orbit/internal/doctor"
 	"orbit/internal/git"
+	"orbit/internal/githubprs"
 	"orbit/internal/obsidian"
 	"orbit/internal/plugin"
 	"orbit/internal/project"
@@ -61,6 +62,8 @@ type Server struct {
 
 	projectMgr    *project.Manager
 	projectStarts sync.Map // "<project>/<task key>" while its bubble is being created
+	githubStore  *githubprs.Store
+	githubPoller *githubprs.Poller
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -80,6 +83,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 	calendarMgr := calendar.NewManager(filepath.Join(dataDir, "calendar_notes"))
 	clickupStore, clickupPoller := newClickUpPoller(dataDir, pluginMgr, calendarMgr, events)
 	projectMgr := newProjectManager(dataDir, events)
+	githubStore, githubPoller := newGitHubPRPoller(dataDir, pluginMgr, bubbleMgr, events)
 
 	return &Server{
 		cfg:           cfg,
@@ -95,6 +99,8 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		clickupStore:  clickupStore,
 		clickupPoller: clickupPoller,
 		projectMgr:    projectMgr,
+		githubStore:   githubStore,
+		githubPoller:  githubPoller,
 	}
 }
 
@@ -195,6 +201,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/projects/{id}/tasks/{key}", s.withAuth(s.handlePatchProjectTask))
 	mux.HandleFunc("POST /api/projects/{id}/sync", s.withAuth(s.handleSyncProject))
 	mux.HandleFunc("POST /api/projects/{id}/tasks/{key}/bubble", s.withAuth(s.handleStartProjectTask))
+	// GitHub PRs per bubble (plugin "github_prs")
+	mux.HandleFunc("GET /api/github/prs", s.withAuth(s.handleGitHubPRs))
+	mux.HandleFunc("POST /api/github/prs/refresh", s.withAuth(s.handleGitHubPRsRefresh))
 
 	// Embedded Desktop Web Dashboard (with hot-reload support if static assets exist on disk)
 	mux.Handle("/", web.Handler(s.cfg.DataDir))

@@ -254,6 +254,7 @@ function renderBubblesList() {
     } else {
         container.innerHTML = filtered.map(renderBubbleCardHtml).join('');
     }
+    if (typeof renderBubblePRBadges === 'function') renderBubblePRBadges(container);
 }
 
 // Cards are dragged to reorder only in the manual sort, and not while grouped by project (a card
@@ -735,6 +736,7 @@ function updateBubbleHeaderUI() {
         prioBadge.className = `badge-priority ${pInfo.class}`;
         prioBadge.innerHTML = `${pInfo.icon} ${currentBubble.priority ? pInfo.label : 'Prioridad'}`;
     }
+    if (typeof renderActiveBubblePRBadge === 'function') renderActiveBubblePRBadge();
 
     const port = currentBubble.port || (currentBubble.workspace === 'aditum' ? 8080 : 8000);
     document.getElementById('active-bubble-port').textContent = port;
