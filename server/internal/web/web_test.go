@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +43,24 @@ func TestHandler(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("expected status 200 for %s, got %d", p, rec.Code)
 		}
+	}
+}
+
+// selectBubble(id) expects a bubble id. Passing the bubble object made
+// "▶ Retomar" (standup) and "🌙 Handoff" (end of day) silently do nothing.
+func TestCalendarSelectsBubblesByID(t *testing.T) {
+	req := httptest.NewRequest("GET", "/js/calendar.js", nil)
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200 for calendar.js, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "selectBubble(target)") {
+		t.Fatal("calendar.js must call selectBubble with the bubble id, not the bubble object")
+	}
+	if !strings.Contains(body, "selectBubble(target.id)") {
+		t.Fatal("calendar.js should select the resumed bubble by id")
 	}
 }
 
