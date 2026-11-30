@@ -623,22 +623,14 @@ func handleSaveDailyHandoff(args map[string]interface{}) (string, error) {
 
 	var bubbles []map[string]interface{}
 	_ = apiRequest("/api/bubbles", "GET", nil, &bubbles, false)
-	cwdNorm := strings.ToLower(filepath.Clean(cwd))
 
-	for _, b := range bubbles {
-		bPath, _ := b["path"].(string)
-		if bPath != "" {
-			bNorm := strings.ToLower(filepath.Clean(bPath))
-			if cwdNorm == bNorm || strings.HasPrefix(cwdNorm, bNorm) {
-				if id, ok := b["id"].(string); ok {
-					bubbleID = id
-				}
-				if taskName == "" {
-					if name, ok := b["name"].(string); ok {
-						taskName = name
-					}
-				}
-				break
+	if b := bubbleForDir(bubbles, cwd); b != nil {
+		if id, ok := b["id"].(string); ok {
+			bubbleID = id
+		}
+		if taskName == "" {
+			if name, ok := b["name"].(string); ok {
+				taskName = name
 			}
 		}
 	}
@@ -1053,17 +1045,7 @@ func handleGetBubbleContext(args map[string]interface{}) (string, error) {
 		}
 	} else {
 		cwd, _ := os.Getwd()
-		cwdNorm := strings.ToLower(filepath.Clean(cwd))
-		for _, b := range bubbles {
-			bPath, _ := b["path"].(string)
-			if bPath != "" {
-				bNorm := strings.ToLower(filepath.Clean(bPath))
-				if cwdNorm == bNorm || strings.HasPrefix(cwdNorm, bNorm) {
-					matched = b
-					break
-				}
-			}
-		}
+		matched = bubbleForDir(bubbles, cwd)
 	}
 
 	if matched == nil {
@@ -1310,14 +1292,7 @@ func handleUpdateWorkspaceBubble(args map[string]interface{}) (string, error) {
 		// Auto-detect from current working directory
 		cwd, err := os.Getwd()
 		if err == nil {
-			normCwd := filepath.Clean(cwd)
-			for _, b := range bubbles {
-				p, _ := b["path"].(string)
-				if p != "" && (normCwd == filepath.Clean(p) || strings.HasPrefix(normCwd, filepath.Clean(p))) {
-					matched = b
-					break
-				}
-			}
+			matched = bubbleForDir(bubbles, cwd)
 		}
 	}
 
@@ -1410,7 +1385,6 @@ func handleStartProjectServer(args map[string]interface{}) (string, error) {
 
 	var matchedBubble map[string]interface{}
 	cwd, _ := os.Getwd()
-	cwdNorm := strings.ToLower(filepath.Clean(cwd))
 
 	if bubbleID != "" {
 		for _, b := range bubbles {
@@ -1425,16 +1399,7 @@ func handleStartProjectServer(args map[string]interface{}) (string, error) {
 		}
 	} else {
 		// Try matching by cwd
-		for _, b := range bubbles {
-			bPath, _ := b["path"].(string)
-			if bPath != "" {
-				bNorm := strings.ToLower(filepath.Clean(bPath))
-				if cwdNorm == bNorm || strings.HasPrefix(cwdNorm, bNorm) {
-					matchedBubble = b
-					break
-				}
-			}
-		}
+		matchedBubble = bubbleForDir(bubbles, cwd)
 	}
 
 	// If no matchedBubble yet, and workspace is empty, default to "aditum"
