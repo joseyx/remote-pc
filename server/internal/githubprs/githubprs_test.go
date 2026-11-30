@@ -838,3 +838,26 @@ func TestPollerSurvivesAFailingDisk(t *testing.T) {
 		t.Error("pollIfDue polled again right away after a failed write")
 	}
 }
+
+func TestPollerPerCallTimeoutSkipsOnlyThatRepo(t *testing.T) {
+	f := newFixture(t)
+	f.bubbles.workspaces = append(f.bubbles.workspaces, bubble.WorkspaceInfo{ID: "slow", Type: "slow", RepoURL: "https://github.com/acme/slow.git"})
+	f.bubbles.bubbles = append(f.bubbles.bubbles, bubble.Bubble{ID: "slow-1", Name: "S", Workspace: "slow", Branch: "feature/s"})
+	// acme/slow sorts before acme/widgets: the timeout must not stop the next repo.
+	f.gh.failure["acme/slow"] = fakeFailure{err: fmt.Errorf("gh no respondió en 45s: %w", context.DeadlineExceeded)}
+	f.gh.set("acme/widgets", "feature/a", PR{Number: 78, State: StateOpen})
+
+	res, err := f.p.Poll(context.Background())
+	if err != nil {
+		t.Fatalf("a per-call timeout must not abort the poll: %v", err)
+	}
+	if res.Repos != 1 || len(res.Errors) != 1 || !strings.Contains(res.Errors[0], "acme/slow") {
+		t.Fatalf("result = %+v", res)
+	}
+	if prs := f.store.Report(nil).Bubbles["app-feat"].PRs; len(prs) != 1 {
+		t.Fatalf("the other repo was not read: %+v", f.store.Report(nil))
+	}
+	if !strings.Contains(f.store.Report(nil).LastError, "acme/slow") {
+		t.Errorf("lastError = %q", f.store.Report(nil).LastError)
+	}
+}

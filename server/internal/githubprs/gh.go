@@ -36,10 +36,11 @@ var (
 	ErrRateLimited      = errors.New("GitHub limitó las consultas (rate limit)")
 )
 
-// fatalError reports whether err must stop the poll instead of only skipping one repository.
+// fatalError reports whether err must stop the poll instead of only skipping one repository. A gh
+// call that timed out is not fatal: only that repository is skipped (the poll's own context
+// ending is handled by the poller before this is asked).
 func fatalError(err error) bool {
-	return errors.Is(err, ErrGHMissing) || errors.Is(err, ErrNotAuthenticated) || errors.Is(err, ErrRateLimited) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	return errors.Is(err, ErrGHMissing) || errors.Is(err, ErrNotAuthenticated) || errors.Is(err, ErrRateLimited)
 }
 
 // Runner runs the GitHub CLI with args (no shell involved) and returns its output.
@@ -256,8 +257,11 @@ func classifyGraphQLErrors(repo Repo, errs []gqlError) error {
 // classifyRunError turns a failed gh invocation into a readable error. The GraphQL body, when gh
 // printed one, is more precise than its stderr.
 func classifyRunError(repo Repo, stdout, stderr []byte, runErr error) error {
-	if errors.Is(runErr, ErrGHMissing) || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
+	if errors.Is(runErr, ErrGHMissing) || errors.Is(runErr, context.Canceled) {
 		return runErr
+	}
+	if errors.Is(runErr, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: %w", repo, runErr) // "acme/widgets: gh no respondió en 45s: ..."
 	}
 	text := strings.ToLower(string(stderr))
 	var exitErr *exec.ExitError
