@@ -12,7 +12,7 @@
     <!-- Modular Stylesheets -->
     <link rel="stylesheet" href="css/base.css?v=2.2.2">
     <link rel="stylesheet" href="css/layout.css?v=2.2.2">
-    <link rel="stylesheet" href="css/bubbles.css?v=2.5.0">
+    <link rel="stylesheet" href="css/bubbles.css?v=2.5.1">
     <link rel="stylesheet" href="css/terminal.css?v=2.5.0">
     <link rel="stylesheet" href="css/views.css">
     <link rel="stylesheet" href="css/calendar.css">
@@ -920,6 +920,7 @@
                         <option value="pending">⏳ Pendiente</option>
                         <option value="queued">📥 En cola</option>
                         <option value="review">🚀 Pendiente de entrega</option>
+                        <option value="pr_open">🔀 PR abierta</option>
                         <option value="done">✅ Finalizada</option>
                     </select>
                 </div>
@@ -2044,6 +2045,9 @@
         <button class="priority-picker-item" onclick="selectTaskStatus('review')">
             <span>🚀</span> <span><strong>Pendiente de entrega</strong></span>
         </button>
+        <button class="priority-picker-item" onclick="selectTaskStatus('pr_open')">
+            <span>🔀</span> <span><strong>PR abierta</strong></span>
+        </button>
         <button class="priority-picker-item" onclick="selectTaskStatus('done')">
             <span>✅</span> <span><strong>Finalizada</strong></span>
         </button>
@@ -2105,7 +2109,7 @@
     <script src="js/qrcode.min.js"></script>
 
     <!-- Application Modular Scripts -->
-    <script src="js/state.js?v=2.4.0"></script>
+    <script src="js/state.js?v=2.4.1"></script>
     <script src="js/terminal.js?v=2.5.0"></script>
     <script src="js/workspaces.js?v=2.5.1"></script>
     <script src="js/actions.js?v=2.4.0"></script>
