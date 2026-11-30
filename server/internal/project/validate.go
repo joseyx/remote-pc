@@ -28,6 +28,7 @@ const (
 	maxTitle        = 300
 	maxLongText     = 8000 // descriptions, summaries, notes
 	maxURL          = 2000
+	minBranchKey    = 3 // shortest key that may name a branch (tasks without an external ID)
 	dateLayout      = "2006-01-02"
 )
 
@@ -175,6 +176,12 @@ func normalizeTask(t Task) (Task, error) {
 	if t.ExternalID != "" && !refRe.MatchString(t.ExternalID) {
 		return t, invalid("la tarea %s tiene un externalId inválido %q: usa letras, números, '-' o '_'", t.Key, t.ExternalID)
 	}
+	// Without an external ID the key names the branch ("hotfix/<key>") and finds the bubble by the
+	// branch's last segment: a one- or two-character key would collide with unrelated branches.
+	if !t.External && t.ExternalID == "" && len(t.Key) < minBranchKey {
+		return t, invalid("la tarea %s no tiene externalId y su clave es demasiado corta para nombrar su rama "+
+			"(mínimo %d caracteres): agrega el externalId del ticket o usa una clave más larga", t.Key, minBranchKey)
+	}
 	var err error
 	if t.Title, err = checkText("title", t.Title, maxTitle); err != nil {
 		return t, err
@@ -234,6 +241,12 @@ func normalizePhase(ph Phase) (Phase, error) {
 	}
 	if ph.BaseBranch, err = checkBaseBranch(ph.BaseBranch); err != nil {
 		return ph, err
+	}
+	// The workspace default base is the development branch: a hotfix cut from it would carry
+	// unreleased work. The phase has to name the production branch explicitly.
+	if ph.BranchPrefix == BranchPrefixHotfix && ph.BaseBranch == "" {
+		return ph, invalid("la fase %s usa ramas hotfix pero no indica 'baseBranch': un hotfix debe partir de la rama "+
+			"de producción (por ejemplo \"main\" o \"production\"), no de la rama de desarrollo del workspace", ph.ID)
 	}
 	if len(ph.ExitCriteria) > maxExitCriteria {
 		return ph, invalid("la fase %s tiene más de %d criterios de salida", ph.ID, maxExitCriteria)
@@ -306,5 +319,61 @@ func checkProject(p Project) error {
 			return invalid("la tarea %s usa la fase %s, que no existe", t.Key, t.PhaseID)
 		}
 	}
+	return checkDependencyCycles(p, refs)
+}
+
+// checkDependencyCycles rejects dependencies that loop back (A -> B -> A): none of those tasks
+// could ever become ready. refs maps every lowercase key and external ID to its task; unknown
+// dependencies are skipped (they are reported in the view, not here).
+func checkDependencyCycles(p Project, refs map[string]int) error {
+	const (
+		unvisited = iota
+		visiting
+		done
+	)
+	state := make([]int, len(p.Tasks))
+	var path []int
+	var visit func(i int) error
+	visit = func(i int) error {
+		state[i] = visiting
+		path = append(path, i)
+		for _, dep := range p.Tasks[i].DependsOn {
+			j, ok := refs[strings.ToLower(dep)]
+			if !ok {
+				continue
+			}
+			switch state[j] {
+			case visiting:
+				return cycleError(p, path, j)
+			case unvisited:
+				if err := visit(j); err != nil {
+					return err
+				}
+			}
+		}
+		path = path[:len(path)-1]
+		state[i] = done
+		return nil
+	}
+	for i := range p.Tasks {
+		if state[i] == unvisited {
+			if err := visit(i); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+// cycleError names the tasks of the cycle that starts at task start on the current DFS path.
+func cycleError(p Project, path []int, start int) error {
+	var keys []string
+	for k := len(path) - 1; k >= 0; k-- {
+		keys = append([]string{p.Tasks[path[k]].Key}, keys...)
+		if path[k] == start {
+			break
+		}
+	}
+	keys = append(keys, p.Tasks[start].Key)
+	return invalid("las dependencias forman un ciclo: %s (ninguna de esas tareas podría quedar lista)", strings.Join(keys, " → "))
 }

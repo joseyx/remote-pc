@@ -40,7 +40,7 @@ func TestColorAndShortName(t *testing.T) {
 		t.Error("the derived color must come from the palette")
 	}
 	v := Compute(p, ViewOptions{Today: "2026-11-30"})
-	s := Summarize(p, "2026-11-30")
+	s := Summarize(p, ViewOptions{Today: "2026-11-30"})
 	if v.Color != DefaultColor("demo") || v.ShortName != "Demo" || s.Color != v.Color || s.ShortName != "Demo" {
 		t.Errorf("view %q/%q summary %q/%q", v.Color, v.ShortName, s.Color, s.ShortName)
 	}

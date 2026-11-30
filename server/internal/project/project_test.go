@@ -84,6 +84,9 @@ func TestCreateValidatesDefinition(t *testing.T) {
 		{"duplicate phase", func(d *Definition) { d.Phases[1].ID = "f0" }, "repetida"},
 		{"no workspace", func(d *Definition) { d.Workspace = " " }, "workspace"},
 		{"bad id", func(d *Definition) { d.ID = "Demo Uno" }, "ID de proyecto"},
+		{"hotfix without base", func(d *Definition) { d.Phases[0].BaseBranch = "" }, "no indica 'baseBranch'"},
+		{"short key without externalId", func(d *Definition) { d.Tasks[4].Key = "X1" }, "demasiado corta"},
+		{"dependency cycle", func(d *Definition) { d.Tasks[1].DependsOn = []string{"PRJ-103"} }, "ciclo: F0-01 → F0-03 → F0-02 → F0-01"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -248,14 +251,22 @@ func TestReadinessWaitsAndExternalDeps(t *testing.T) {
 		t.Errorf("F0-03 blockedBy = %v (deps by externalId resolve to keys)", f3.BlockedBy)
 	}
 	f1 := findView(t, v, "F1-01")
-	if !f1.Ready || !reflect.DeepEqual(f1.UnknownDeps, []string{"NADA-1"}) {
-		t.Errorf("unknown deps are reported but do not block: %+v", f1)
+	if f1.Ready || len(f1.BlockedBy) != 0 || !reflect.DeepEqual(f1.UnknownDeps, []string{"NADA-1"}) {
+		t.Errorf("an unknown dependency is reported and blocks the task: %+v", f1)
 	}
 	if ext := findView(t, v, "EXT-1"); ext.Ready {
 		t.Error("external tasks are never ready")
 	}
-	if v.Totals.Total != 4 || v.Totals.Done != 1 || v.Totals.Ready != 2 || !reflect.DeepEqual(v.ReadyTasks, []string{"F0-02", "F1-01"}) {
+	if v.Totals.Total != 4 || v.Totals.Done != 1 || v.Totals.Ready != 1 || !reflect.DeepEqual(v.ReadyTasks, []string{"F0-02"}) {
 		t.Errorf("totals = %+v ready = %v", v.Totals, v.ReadyTasks)
+	}
+	// Dropping the unknown dependency makes F1-01 ready.
+	none := []string{}
+	if p, err = m.PatchTask("demo", "F1-01", TaskPatch{DependsOn: &none}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if f1 = findView(t, Compute(p, ViewOptions{Today: today}), "F1-01"); !f1.Ready {
+		t.Errorf("F1-01 without dependencies should be ready: %+v", f1)
 	}
 	if v.Phases[0].Progress.Total != 3 || v.Phases[0].Progress.Done != 1 || v.Phases[1].Progress.Total != 1 {
 		t.Errorf("phase progress = %+v / %+v", v.Phases[0].Progress, v.Phases[1].Progress)
@@ -337,11 +348,55 @@ func TestMatchBubbleAndPlannedBranch(t *testing.T) {
 	if f2.Bubble != nil || f2.PlannedBranch != "hotfix/PRJ-102" || f2.PlannedBase != "main" {
 		t.Errorf("F0-02: bubble %+v planned %q from %q", f2.Bubble, f2.PlannedBranch, f2.PlannedBase)
 	}
-	if b := findView(t, v, "F1-01").Bubble; b == nil || b.ID != "ws-renamed" {
-		t.Errorf("without externalId the key is matched, also in the name: %+v", b)
+	// Without an externalId only a branch ending in exactly "/<key>" counts: a name or a longer
+	// branch that merely contains the key does not.
+	if b := findView(t, v, "F1-01").Bubble; b != nil {
+		t.Errorf("a key in the bubble name alone must not match: %+v", b)
 	}
 	if ext := findView(t, v, "EXT-1"); ext.Bubble != nil || ext.PlannedBranch != "" {
 		t.Errorf("external tasks get no bubble: %+v", ext)
+	}
+	f1 := findView(t, v, "F1-01")
+	if f1.PlannedBranch != "/F1-01" || f1.Bubble != nil {
+		t.Errorf("F1-01 planned %q bubble %+v", f1.PlannedBranch, f1.Bubble)
+	}
+
+	// A task with a matched bubble has started: it is no longer ready, even while pending.
+	bubbles = append(bubbles, BubbleInfo{ID: "ws-prj-102", Name: "x", Branch: "hotfix/PRJ-102", IsWorktree: true})
+	v = Compute(p, ViewOptions{Today: "2026-11-30", Bubbles: bubbles, WorkspaceFound: true, Plan: plan})
+	if f2 = findView(t, v, "F0-02"); f2.Bubble == nil || f2.Ready || f2.Status != StatusPending {
+		t.Errorf("F0-02 with a bubble: %+v", f2)
+	}
+}
+
+func TestMatchTaskBubbleByKey(t *testing.T) {
+	keyOnly := Task{Key: "F0-01"}
+	cases := []struct {
+		branch string
+		want   bool
+	}{
+		{"F0-01", true},
+		{"hotfix/F0-01", true},
+		{"feature/f0-01", true},
+		{"hotfix/F0-01-otro", false}, // another task of another project
+		{"hotfix/PRJ-F0-01", false},
+		{"F0-01/x", false},
+		{"main", false},
+	}
+	for _, c := range cases {
+		got := MatchTaskBubble(keyOnly, []BubbleInfo{{ID: "b", Name: "F0-01", Branch: c.branch}}) != nil
+		if got != c.want {
+			t.Errorf("key F0-01 vs branch %q = %v, want %v", c.branch, got, c.want)
+		}
+	}
+	// A worktree wins over the repository root on the same branch name.
+	b := MatchTaskBubble(keyOnly, []BubbleInfo{{ID: "a-root", Branch: "F0-01"}, {ID: "z-wt", Branch: "x/F0-01", IsWorktree: true}})
+	if b == nil || b.ID != "z-wt" {
+		t.Errorf("worktree preference = %+v", b)
+	}
+	// With an externalId the ticket is matched as a whole word, as before.
+	if MatchTaskBubble(Task{Key: "F0-01", ExternalID: "PRJ-101"}, []BubbleInfo{{ID: "b", Branch: "hotfix/PRJ-101-PRJ-205"}}) == nil {
+		t.Error("an externalId must match as a whole word")
 	}
 }
 
@@ -440,8 +495,29 @@ func TestSummarize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := Summarize(p, "2026-11-30")
-	if s.ID != "demo" || s.Phases != 2 || s.Totals.Ready != 2 || s.Totals.Total != 4 {
+	s := Summarize(p, ViewOptions{Today: "2026-11-30"})
+	if s.ID != "demo" || s.Phases != 2 || s.Totals.Ready != 1 || s.Totals.Total != 4 {
 		t.Errorf("summary = %+v", s)
+	}
+}
+
+func TestShortKeysAndCyclesOnPatch(t *testing.T) {
+	m, _ := newManager(t)
+	def := demoDef(t)
+	def.Tasks[0].Key = "E"  // external: never names a branch
+	def.Tasks[2].Key = "B2" // has an externalId (PRJ-102): the ticket names the branch
+	def.Tasks[3].DependsOn = []string{"B2", "OTR-7"}
+	if _, err := m.Create(def, t0); err != nil {
+		t.Fatalf("short keys are fine with an externalId or on external tasks: %v", err)
+	}
+	// A patch that would close a loop is rejected and leaves the project as it was.
+	deps := []string{"F0-03"}
+	_, err := m.PatchTask("demo", "B2", TaskPatch{DependsOn: &deps}, t0)
+	var ve *ValidationError
+	if !errors.As(err, &ve) || !strings.Contains(err.Error(), "ciclo") || !strings.Contains(err.Error(), "B2") {
+		t.Fatalf("cycle by patch = %v", err)
+	}
+	if p, _ := m.Get("demo"); !reflect.DeepEqual(p.Tasks[2].DependsOn, []string{"F0-01"}) {
+		t.Errorf("a rejected patch must not be stored: %v", p.Tasks[2].DependsOn)
 	}
 }

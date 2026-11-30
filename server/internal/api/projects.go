@@ -65,13 +65,19 @@ func decodeProjectBody(r *http.Request, v any) error {
 // projectViewOptions gathers the bubbles of the project's workspace and how a new one would be
 // named, for project.Compute.
 func (s *Server) projectViewOptions(p project.Project) project.ViewOptions {
+	return s.projectViewOptionsWith(p, s.bubbleMgr.ListBubbles())
+}
+
+// projectViewOptionsWith is projectViewOptions over an already listed set of bubbles (the list
+// endpoint lists them once for every project).
+func (s *Server) projectViewOptionsWith(p project.Project, all []*bubble.Bubble) project.ViewOptions {
 	opts := project.ViewOptions{Today: project.Today(time.Now())}
 	ws, ok := s.bubbleMgr.LookupWorkspace(p.Workspace)
 	if !ok {
 		return opts
 	}
 	opts.WorkspaceFound = true
-	opts.Bubbles = projectBubbles(ws, s.bubbleMgr.ListBubbles())
+	opts.Bubbles = projectBubbles(ws, all)
 	opts.Plan = func(taskID string, ph project.Phase) (string, string) {
 		return bubble.PlannedBranch(ws.Type, taskID, ph.BranchPrefix), bubble.PlannedBase(ws, ph.BaseBranch)
 	}
@@ -88,28 +94,6 @@ func projectBubbles(ws bubble.WorkspaceInfo, all []*bubble.Bubble) []project.Bub
 		out = append(out, project.BubbleInfo{
 			ID: b.ID, Name: b.Name, Branch: b.Branch, Path: b.Path, DevRunning: b.DevRunning, IsWorktree: b.IsWorktree,
 		})
-	}
-	return out
-}
-
-// projectBubbleLinks maps the current bubbles to the project tasks they belong to (the sidebar's
-// project chips and grouping). Projects come in list order (by name), so a bubble matched by two
-// projects keeps the first one. Everything is in memory: no git call.
-func (s *Server) projectBubbleLinks(projects []project.Project) []project.BubbleLink {
-	all := s.bubbleMgr.ListBubbles()
-	out := make([]project.BubbleLink, 0)
-	seen := map[string]bool{}
-	for _, p := range projects {
-		ws, ok := s.bubbleMgr.LookupWorkspace(p.Workspace)
-		if !ok {
-			continue
-		}
-		for _, l := range project.Links(p, projectBubbles(ws, all)) {
-			if !seen[l.BubbleID] {
-				seen[l.BubbleID] = true
-				out = append(out, l)
-			}
-		}
 	}
 	return out
 }
@@ -140,23 +124,30 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter := strings.TrimSpace(r.URL.Query().Get("workspace"))
-	today := project.Today(time.Now())
+	all := s.bubbleMgr.ListBubbles() // in memory, listed once for every project: no git call
 	out := make([]project.Summary, 0)
-	listed := make([]project.Project, 0)
+	links := make([]project.BubbleLink, 0)
+	linked := map[string]bool{}
 	ready := 0
-	for _, p := range s.projectMgr.List() {
+	for _, p := range s.projectMgr.List() { // by name: a bubble two projects match keeps the first
 		if filter != "" && !strings.EqualFold(p.Workspace, filter) {
 			continue
 		}
-		sum := project.Summarize(p, today)
+		opts := s.projectViewOptionsWith(p, all)
+		sum := project.Summarize(p, opts) // with bubbles: a task that has one is not ready
 		ready += sum.Totals.Ready
 		out = append(out, sum)
-		listed = append(listed, p)
+		for _, l := range project.Links(p, opts.Bubbles) {
+			if !linked[l.BubbleID] {
+				linked[l.BubbleID] = true
+				links = append(links, l)
+			}
+		}
 	}
 	writeJSONStatus(w, http.StatusOK, map[string]any{
 		"projects":    out,
 		"readyCount":  ready,
-		"bubbleLinks": s.projectBubbleLinks(listed),
+		"bubbleLinks": links,
 	})
 }
 
@@ -272,7 +263,7 @@ func (s *Server) handleSyncProject(w http.ResponseWriter, r *http.Request) {
 	for _, res := range results {
 		counts[res.Result]++
 	}
-	view := project.Compute(p, project.ViewOptions{Today: project.Today(time.Now())})
+	view := project.Compute(p, s.projectViewOptions(p)) // readiness depends on the bubbles too
 	writeJSONStatus(w, http.StatusOK, map[string]any{
 		"results":    results,
 		"counts":     counts,
@@ -326,7 +317,7 @@ func (s *Server) handleStartProjectTask(w http.ResponseWriter, r *http.Request) 
 	defer s.projectStarts.Delete(inFlight)
 
 	token := task.BranchToken()
-	if b := project.MatchBubble(token, s.projectViewOptions(p).Bubbles); b != nil {
+	if b := project.MatchTaskBubble(task, s.projectViewOptions(p).Bubbles); b != nil {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "la tarea " + task.Key + " ya tiene la bubble " + b.Name + " (" + b.Branch + ")", "bubble": b})
 		return
 	}

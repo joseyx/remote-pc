@@ -182,9 +182,14 @@ func Compute(p Project, opts ViewOptions) View {
 				tv.BlockedBy = append(tv.BlockedBy, p.Tasks[j].Key)
 			}
 		}
-		tv.Ready = !t.External && t.Status == StatusPending && len(tv.BlockedBy) == 0 && !tv.Waiting
 		if !t.External {
-			tv.Bubble = MatchBubble(t.BranchToken(), opts.Bubbles)
+			tv.Bubble = MatchTaskBubble(t, opts.Bubbles)
+		}
+		// Ready to start: pending, every dependency known and done, no active wait, and no bubble yet
+		// (a task whose bubble exists has started, even if the tracker still says pending).
+		tv.Ready = !t.External && t.Status == StatusPending && len(tv.BlockedBy) == 0 &&
+			len(tv.UnknownDeps) == 0 && !tv.Waiting && tv.Bubble == nil
+		if !t.External {
 			if tv.Bubble == nil && opts.Plan != nil && opts.WorkspaceFound {
 				ph, _ := p.FindPhase(t.PhaseID)
 				tv.PlannedBranch, tv.PlannedBase = opts.Plan(t.BranchToken(), ph)
@@ -210,14 +215,53 @@ func Compute(p Project, opts ViewOptions) View {
 	return v
 }
 
-// Summarize builds the list entry of p (no bubbles needed).
-func Summarize(p Project, today string) Summary {
-	v := Compute(p, ViewOptions{Today: today})
+// Summarize builds the list entry of p. opts.Bubbles matter: a task with a bubble is not ready.
+func Summarize(p Project, opts ViewOptions) Summary {
+	v := Compute(p, opts)
 	return Summary{
 		ID: p.ID, Workspace: p.Workspace, Name: p.Name, URL: p.URL, UpdatedAt: p.UpdatedAt,
 		ShortName: p.DisplayShortName(), Color: p.DisplayColor(),
 		LastSyncAt: p.LastSyncAt, Phases: len(p.Phases), Totals: v.Totals,
 	}
+}
+
+// MatchTaskBubble returns the bubble of task t, or nil.
+//   - With an external ID (a ticket, unique across the team): the bubble whose branch or name
+//     contains it as a whole word (MatchBubble), so "hotfix/PRJ-101-PRJ-205" serves two tickets.
+//   - With only a key (short and project-local, like "F0-01"): the bubble whose branch is exactly the
+//     key or ends in "/<key>" (case-insensitive). A looser match would claim bubbles of other
+//     projects ("hotfix/F0-01-otro") or of unrelated tickets.
+func MatchTaskBubble(t Task, bubbles []BubbleInfo) *BubbleInfo {
+	if t.ExternalID != "" {
+		return MatchBubble(t.ExternalID, bubbles)
+	}
+	return matchBranchSegment(t.Key, bubbles)
+}
+
+// BranchSegment is the last path segment of a branch ("hotfix/F0-01" -> "F0-01").
+func BranchSegment(branch string) string {
+	return branch[strings.LastIndex(branch, "/")+1:]
+}
+
+func matchBranchSegment(key string, bubbles []BubbleInfo) *BubbleInfo {
+	if key == "" {
+		return nil
+	}
+	best := -1
+	for i, b := range bubbles {
+		if !strings.EqualFold(BranchSegment(b.Branch), key) {
+			continue
+		}
+		if best < 0 || (b.IsWorktree && !bubbles[best].IsWorktree) ||
+			(b.IsWorktree == bubbles[best].IsWorktree && b.ID < bubbles[best].ID) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return nil
+	}
+	b := bubbles[best]
+	return &b
 }
 
 // MatchBubble returns the bubble whose branch or name contains token as a whole word

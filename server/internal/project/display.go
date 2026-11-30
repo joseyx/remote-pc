@@ -82,7 +82,7 @@ func Links(p Project, bubbles []BubbleInfo) []BubbleLink {
 		if t.External {
 			continue
 		}
-		b := MatchBubble(t.BranchToken(), bubbles)
+		b := MatchTaskBubble(t, bubbles)
 		if b == nil || seen[b.ID] {
 			continue
 		}

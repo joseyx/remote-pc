@@ -216,6 +216,10 @@ func TestProjectTaskBubble(t *testing.T) {
 	// The list carries the reverse map the sidebar uses: bubble -> project task. The repository
 	// root (branch main) belongs to no task.
 	_, list := projectsCall(t, h, "GET", "/api/projects", "")
+	// F0-02 was the only ready task: with its bubble it has started, so the badge drops to 0.
+	if list["readyCount"] != float64(0) {
+		t.Errorf("readyCount with F0-02's bubble = %v", list["readyCount"])
+	}
 	links, _ := list["bubbleLinks"].([]any)
 	if len(links) != 1 {
 		t.Fatalf("bubbleLinks = %v", list["bubbleLinks"])
