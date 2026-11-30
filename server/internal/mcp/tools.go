@@ -611,6 +611,8 @@ func ExecuteTool(name string, args map[string]interface{}) (string, error) {
 		return handleGetClickUpMentions(args)
 	case "mark_clickup_mention_done":
 		return handleMarkClickUpMentionDone(args)
+	case "get_bubble_prs":
+		return handleGetBubblePRs(args)
 	default:
 		return "", fmt.Errorf("herramienta desconocida: %s", name)
 	}
@@ -1114,6 +1116,9 @@ func handleGetBubbleContext(args map[string]interface{}) (string, error) {
 	}
 	if ts, ok := matched["taskStatus"].(string); ok && ts != "" {
 		lines = append(lines, fmt.Sprintf("- **Estado de la tarea:** `%s`", ts))
+	}
+	if prs := bubblePRsContextLine(bID); prs != "" {
+		lines = append(lines, prs)
 	}
 
 	if gitSt.Branch != "" {
@@ -1918,6 +1923,9 @@ func GetTools() []Tool {
 	}
 	if mgr != nil && mgr.IsEnabled(clickupPluginID) {
 		base = append(base, ClickUpTools...)
+	}
+	if mgr != nil && mgr.IsEnabled(githubPRsPluginID) {
+		base = append(base, GitHubPRTools...)
 	}
 	return base
 }

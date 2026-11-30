@@ -303,6 +303,7 @@ function renderBubblesList() {
             </div>
         `;
     }).join('');
+    if (typeof renderBubblePRBadges === 'function') renderBubblePRBadges(container);
 }
 
 // Bubble Sort Modes & Controls
@@ -693,6 +694,7 @@ function updateBubbleHeaderUI() {
         prioBadge.className = `badge-priority ${pInfo.class}`;
         prioBadge.innerHTML = `${pInfo.icon} ${currentBubble.priority ? pInfo.label : 'Prioridad'}`;
     }
+    if (typeof renderActiveBubblePRBadge === 'function') renderActiveBubblePRBadge();
 
     const port = currentBubble.port || (currentBubble.workspace === 'aditum' ? 8080 : 8000);
     document.getElementById('active-bubble-port').textContent = port;

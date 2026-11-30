@@ -25,6 +25,7 @@ import (
 	"orbit/internal/daemon"
 	"orbit/internal/doctor"
 	"orbit/internal/git"
+	"orbit/internal/githubprs"
 	"orbit/internal/obsidian"
 	"orbit/internal/plugin"
 	"orbit/internal/services"
@@ -56,6 +57,9 @@ type Server struct {
 
 	clickupStore  *clickup.Store
 	clickupPoller *clickup.Poller
+
+	githubStore  *githubprs.Store
+	githubPoller *githubprs.Poller
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -74,6 +78,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 
 	calendarMgr := calendar.NewManager(filepath.Join(dataDir, "calendar_notes"))
 	clickupStore, clickupPoller := newClickUpPoller(dataDir, pluginMgr, calendarMgr, events)
+	githubStore, githubPoller := newGitHubPRPoller(dataDir, pluginMgr, bubbleMgr, events)
 
 	return &Server{
 		cfg:           cfg,
@@ -88,6 +93,8 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		version:       version,
 		clickupStore:  clickupStore,
 		clickupPoller: clickupPoller,
+		githubStore:   githubStore,
+		githubPoller:  githubPoller,
 	}
 }
 
@@ -178,6 +185,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/clickup/mentions", s.withAuth(s.handleClickUpMentions))
 	mux.HandleFunc("POST /api/clickup/mentions/{id}/done", s.withAuth(s.handleClickUpMentionDone))
 	mux.HandleFunc("POST /api/clickup/poll", s.withAuth(s.handleClickUpPoll))
+
+	// GitHub PRs per bubble (plugin "github_prs")
+	mux.HandleFunc("GET /api/github/prs", s.withAuth(s.handleGitHubPRs))
+	mux.HandleFunc("POST /api/github/prs/refresh", s.withAuth(s.handleGitHubPRsRefresh))
 
 	// Embedded Desktop Web Dashboard (with hot-reload support if static assets exist on disk)
 	mux.Handle("/", web.Handler(s.cfg.DataDir))

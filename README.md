@@ -141,6 +141,20 @@ claude mcp list
 5. **Bridge con Obsidian**: Búsqueda e inspección instantánea de notas técnicas en tus bóvedas locales.
 6. **Monitoreo de Sistema & VPN**: Estado en tiempo real de RAM, servicios de bases de datos locales (PostgreSQL, Docker) y túnel VPN Windscribe.
 
+### 🔀 Plugin «PRs de GitHub»
+
+Muestra en la tarjeta de cada bubble las PRs de su rama (`🔀 #78`, o `🔀 #40 · #41` si hay varias) y, opcionalmente, mueve su estado. Viene apagado: se activa en **Plugins → PRs de GitHub**.
+
+- **Requisito:** [GitHub CLI](https://cli.github.com) instalado y con sesión (`gh auth login`). Orbit usa esa sesión y **no guarda ningún token**. Solo revisa workspaces cuyo `origin` está en github.com.
+- **Qué consulta:** cada *N* minutos (10 por defecto, mínimo 5) hace **una consulta GraphQL por repositorio** con las ramas de todas sus bubbles, así que también encuentra PRs viejas de bubbles de larga vida. Omite `main`, `master`, `develop`, `development`, `production`, `release/*` y la rama base del workspace. Las PRs abiertas desde forks no cuentan.
+- **Tarjeta:** el color indica el estado (abierta, borrador, aprobada, con cambios pedidos, mergeada, cerrada) y el tooltip muestra título, base y revisión. Clic en el número abre la PR en GitHub sin seleccionar la bubble. `Ctrl+K → Revisar PRs de GitHub` consulta en el momento.
+- **Estado automático** (opción «Mover el estado de la bubble según sus PRs», activa por defecto; solo avanza):
+  - con al menos una PR abierta, una bubble sin estado, *En curso*, *Pendiente*, *En cola* o *Pendiente de entrega* pasa a **🔀 PR abierta**;
+  - cuando no le queda ninguna PR abierta y al menos una está mergeada pasa a **✅ Finalizada** (un hotfix con PR a `production` y a `development` espera a ambas; las PRs cerradas sin mergear se ignoran);
+  - una bubble *Finalizada* o con todas sus PRs cerradas sin mergear no se toca, y si cambias el estado a mano, Orbit lo respeta hasta que cambien sus PRs.
+- **API y MCP:** `GET /api/github/prs`, `POST /api/github/prs/refresh` y el aviso `github` en `/ws/events`. Con el plugin activo, la tool MCP `get_bubble_prs` (con `refresh` opcional) y una línea de PRs en `get_bubble_context`.
+- Si `gh` falta, no tiene sesión, no ve el repo o GitHub limita las consultas, el aviso queda en `lastError` (y una sola vez en el log), se conservan las PRs ya conocidas y, ante el límite de GitHub, Orbit espera 15 minutos antes de volver a intentar.
+
 ---
 
 ## 🏗️ Arquitectura del Sistema
