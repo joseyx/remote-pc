@@ -3,6 +3,26 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.12.0] - 2026-11-30
+
+### ✨ Nuevas Funcionalidades (Features)
+- **Ficha de la tarea en cada bubble** (#89, #88): nueva pestaña «📋 Tarea», junto a Terminales, para no perder el hilo de lo que se hace en cada bubble.
+  - Se guarda en el `TASK.md` del worktree, el mismo archivo que lee el agente que trabaja en la bubble. Orbit lo excluye de Git en `.git/info/exclude`.
+  - Muestra la descripción, los criterios con casillas que se marcan desde la ficha, el último handoff de la bubble, las notas de trabajo y los enlaces al ticket (línea «Ticket:» o «Notion:») y al PR.
+  - Edición del archivo completo y notas con guardado propio. Si el archivo no existe, se crea con el encabezado de la bubble.
+  - Cada cambio lleva la versión desde la que se hizo: si el agente u otra ventana guardó antes, Orbit avisa en vez de pisarlo. La ficha se actualiza sola con el aviso en vivo `taskdoc`.
+  - El Markdown se muestra con el HTML escapado y solo enlaces `http(s)` y `mailto`.
+  - API `GET/PUT /api/bubbles/{id}/task`, `PATCH …/task/sections/{description|criteria|notes}` y `POST …/task/checkboxes/{i}`.
+  - MCP: `get_bubble_task` y `update_bubble_task` (23 tools base). El agente trae la descripción y los criterios del tracker; al reimportar los criterios se conservan los ya marcados.
+
+### 🐛 Correcciones (Bug Fixes)
+- **La VPN de Windscribe aparecía siempre «Desconectada»** (#87, #86): Windscribe 2.x cambió la salida de `windscribe-cli status`. Orbit entiende el formato nuevo y el anterior.
+  - La salida del CLI se lee completa y un CLI que no responde da error en vez de una salida vacía.
+  - Nuevos estados «Desconectando» (bloquea el botón como «Conectando») y «Error» con su motivo, en el Cockpit y en la app de Android.
+  - Las consultas de estado ya no esperan a que el CLI responda: sirven el último estado conocido.
+
+---
+
 ## [1.11.0] - 2026-11-30
 
 ### ✨ Nuevas Funcionalidades (Features)
