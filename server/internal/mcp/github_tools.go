@@ -93,7 +93,10 @@ func formatBubblePRs(report githubprs.Report, bubbles []bubbleSummary, filter st
 		byID[bb.ID] = bb
 	}
 	ids := make([]string, 0, len(report.Bubbles))
-	for id := range report.Bubbles {
+	for id, entry := range report.Bubbles {
+		if !entryMatchesBranch(entry, byID[id].Branch) {
+			continue
+		}
 		if filter != "" && id != filter && !strings.Contains(strings.ToLower(byID[id].Name), strings.ToLower(filter)) {
 			continue
 		}
@@ -121,9 +124,9 @@ func formatBubblePRs(report githubprs.Report, bubbles []bubbleSummary, filter st
 		if name == "" {
 			name = id
 		}
-		fmt.Fprintf(&b, "\n**%s** (`%s`) · rama `%s` · %s", clickup.EscapeInline(name), id, entry.Branch, entry.Repo)
+		fmt.Fprintf(&b, "\n**%s** (%s) · rama %s · %s", clickup.EscapeInline(name), codeSpan(id), codeSpan(entry.Branch), entry.Repo)
 		if st := byID[id].TaskStatus; st != "" {
-			fmt.Fprintf(&b, " · estado `%s`", st)
+			fmt.Fprintf(&b, " · estado %s", codeSpan(st))
 		}
 		b.WriteString("\n")
 		for _, pr := range entry.PRs {
@@ -192,9 +195,15 @@ func reviewLabel(decision string) string {
 	return ""
 }
 
+// entryMatchesBranch drops PRs stored for another branch: the worktree switched branch since the
+// last poll, so they are not its work any more (the dashboard does the same).
+func entryMatchesBranch(entry githubprs.BubblePRs, currentBranch string) bool {
+	return entry.Branch == "" || currentBranch == "" || entry.Branch == currentBranch
+}
+
 // bubblePRsContextLine is the PRs line get_bubble_context appends when the plugin is on, or ""
-// when it is off, the bubble has no PRs or Orbit does not answer.
-func bubblePRsContextLine(bubbleID string) string {
+// when it is off, the bubble has no PRs on its current branch or Orbit does not answer.
+func bubblePRsContextLine(bubbleID, currentBranch string) string {
 	mgr := plugin.GetGlobalManager()
 	if mgr == nil || !mgr.IsEnabled(githubPRsPluginID) {
 		return ""
@@ -204,7 +213,7 @@ func bubblePRsContextLine(bubbleID string) string {
 		return ""
 	}
 	entry, ok := report.Bubbles[bubbleID]
-	if !ok || len(entry.PRs) == 0 {
+	if !ok || len(entry.PRs) == 0 || !entryMatchesBranch(entry, currentBranch) {
 		return ""
 	}
 	parts := make([]string, 0, len(entry.PRs))

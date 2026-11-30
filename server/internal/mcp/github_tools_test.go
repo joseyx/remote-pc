@@ -59,9 +59,11 @@ func TestFormatBubblePRs(t *testing.T) {
 		},
 	}
 	bubbles := []bubbleSummary{
-		{ID: "app-a", Name: "Alpha", TaskStatus: "pr_open"},
-		{ID: "app-b", Name: "Beta"},
+		{ID: "app-a", Name: "Alpha", Branch: "feature/a", TaskStatus: "pr_open"},
+		{ID: "app-b", Name: "Beta", Branch: "hotfix/b"},
+		{ID: "app-c", Name: "Gamma", Branch: "feature/new"}, // switched branch since the last poll
 	}
+	report.Bubbles["app-c"] = githubprs.BubblePRs{Repo: "acme/widgets", Branch: "feature/old", PRs: []githubprs.PR{{Number: 3, Title: "Old work", State: githubprs.StateMerged}}}
 
 	out := formatBubblePRs(report, bubbles, "")
 	for _, want := range []string{
@@ -77,6 +79,9 @@ func TestFormatBubblePRs(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "Gamma") || strings.Contains(out, "#3 Old work") {
+		t.Errorf("PRs of a branch the bubble left must be skipped:\n%s", out)
 	}
 	if strings.Index(out, "Alpha") > strings.Index(out, "Beta") {
 		t.Errorf("bubbles must be sorted by name:\n%s", out)
@@ -98,5 +103,18 @@ func TestFormatBubblePRs(t *testing.T) {
 	}
 	if out := formatBubblePRs(githubprs.Report{}, nil, ""); !strings.Contains(out, "desactivado") {
 		t.Errorf("disabled output unexpected:\n%s", out)
+	}
+}
+
+func TestEntryMatchesBranch(t *testing.T) {
+	e := githubprs.BubblePRs{Branch: "feature/a"}
+	if !entryMatchesBranch(e, "feature/a") || entryMatchesBranch(e, "feature/b") {
+		t.Error("entries must match only the bubble's current branch")
+	}
+	if !entryMatchesBranch(e, "") || !entryMatchesBranch(githubprs.BubblePRs{}, "feature/a") {
+		t.Error("an unknown branch on either side must not hide the entry")
+	}
+	if got := codeSpan("a`b"); got != "`a'b`" {
+		t.Errorf("codeSpan = %q", got)
 	}
 }
