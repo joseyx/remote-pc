@@ -30,6 +30,9 @@ const (
 	eventKindProjects = "projects"
 	// eventKindGitHub: the GitHub PR poller found new or changed PRs; the page fetches /api/github/prs.
 	eventKindGitHub = "github"
+	// eventKindTaskDoc: a bubble's TASK.md was saved through the API (the Cockpit or an MCP tool);
+	// the page reloads the task sheet it is showing.
+	eventKindTaskDoc = "taskdoc"
 
 	// eventCoalesceWindow merges the bursts a single operation produces (creating a bubble rescans
 	// worktrees, then spawns its terminal) into one hint per kind.

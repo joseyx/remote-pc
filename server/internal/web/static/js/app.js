@@ -237,6 +237,7 @@ const eventRefreshState = {
     clickup: { running: false, again: false },
     projects: { running: false, again: false },
     github: { running: false, again: false },
+    taskdoc: { running: false, again: false },
 };
 
 function isEventsChannelLive() {
@@ -295,8 +296,15 @@ async function refreshFromEvent(kind) {
             }
             else if (kind === 'workspaces') await fetchWorkspaces({ onlyIfChanged: true });
             else if (kind === 'clickup') await refreshClickUpMentions();
-            else if (kind === 'projects') await refreshProjects();
-            else if (kind === 'github') await refreshGitHubPRs();
+            else if (kind === 'projects') {
+                await refreshProjects();
+                if (isTaskTabActive()) renderTaskDoc(); // the sheet shows the project link
+            }
+            else if (kind === 'github') {
+                await refreshGitHubPRs();
+                if (isTaskTabActive()) renderTaskDoc(); // and the bubble's PRs
+            }
+            else if (kind === 'taskdoc') onTaskDocChanged();
             else await fetchSessions();
         } while (st.again);
     } finally {

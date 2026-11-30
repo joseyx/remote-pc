@@ -160,6 +160,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/bubbles/{id}/git/log", s.withAuth(s.handleGetGitLog))
 	mux.HandleFunc("GET /api/bubbles/{id}/git/branches", s.withAuth(s.handleListGitBranches))
 	mux.HandleFunc("POST /api/bubbles/{id}/git/checkout", s.withAuth(s.handleCheckoutGitBranch))
+	mux.HandleFunc("GET /api/bubbles/{id}/task", s.withAuth(s.handleGetTaskDoc))
+	mux.HandleFunc("PUT /api/bubbles/{id}/task", s.withAuth(s.handlePutTaskDoc))
+	mux.HandleFunc("PATCH /api/bubbles/{id}/task/sections/{section}", s.withAuth(s.handlePatchTaskDocSection))
+	mux.HandleFunc("POST /api/bubbles/{id}/task/checkboxes/{index}", s.withAuth(s.handleToggleTaskDocCheckbox))
 
 	// Obsidian Vault Routes
 	mux.HandleFunc("GET /api/vaults", s.withAuth(s.handleListVaults))

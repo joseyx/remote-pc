@@ -35,6 +35,9 @@ type Manager struct {
 	metaPath       string
 	metadata       map[string]BubbleMeta
 
+	// taskDocMu serializes the read-modify-write of the bubbles' TASK.md (see taskdoc.go).
+	taskDocMu sync.Mutex
+
 	// onChange is notified after anything that changes the bubble list or a bubble's state, so the
 	// Cockpit can refresh at once instead of waiting for its next poll. It must not block.
 	onChange atomic.Pointer[func()]
@@ -1582,23 +1585,7 @@ func writeTaskBriefing(b *Bubble, req CreateBubbleRequest) {
 	}
 
 	var sb strings.Builder
-	title := b.Name
-	if title == "" {
-		title = req.TaskID
-	}
-	sb.WriteString(fmt.Sprintf("# Tarea: %s\n\n", title))
-	sb.WriteString(fmt.Sprintf("- **ID Bubble:** `%s`\n", b.ID))
-	if b.Priority != "" {
-		sb.WriteString(fmt.Sprintf("- **Prioridad:** %s\n", b.Priority))
-	}
-	if b.TaskStatus != "" {
-		sb.WriteString(fmt.Sprintf("- **Estado:** %s\n", b.TaskStatus))
-	}
-	if b.Branch != "" {
-		sb.WriteString(fmt.Sprintf("- **Rama:** `%s`\n", b.Branch))
-	}
-	sb.WriteString(fmt.Sprintf("- **Workspace:** %s\n", strings.ToUpper(string(b.Workspace))))
-	sb.WriteString(fmt.Sprintf("- **Fecha de creación:** %s\n", time.Now().Format("2006-01-02 15:04:05")))
+	sb.WriteString(taskBriefingHeader(b, req.TaskID))
 
 	if strings.TrimSpace(req.TaskDescription) != "" {
 		sb.WriteString("\n## Objetivo\n")
@@ -1621,6 +1608,30 @@ func writeTaskBriefing(b *Bubble, req CreateBubbleRequest) {
 
 	// Ensure TASK.md is excluded from Git (.git/info/exclude)
 	excludeFileFromGit(b.Path, "TASK.md")
+}
+
+// taskBriefingHeader is the title and data block that opens a TASK.md. fallbackTitle names it when
+// the bubble has no name.
+func taskBriefingHeader(b *Bubble, fallbackTitle string) string {
+	var sb strings.Builder
+	title := b.Name
+	if title == "" {
+		title = fallbackTitle
+	}
+	sb.WriteString(fmt.Sprintf("# Tarea: %s\n\n", title))
+	sb.WriteString(fmt.Sprintf("- **ID Bubble:** `%s`\n", b.ID))
+	if b.Priority != "" {
+		sb.WriteString(fmt.Sprintf("- **Prioridad:** %s\n", b.Priority))
+	}
+	if b.TaskStatus != "" {
+		sb.WriteString(fmt.Sprintf("- **Estado:** %s\n", b.TaskStatus))
+	}
+	if b.Branch != "" {
+		sb.WriteString(fmt.Sprintf("- **Rama:** `%s`\n", b.Branch))
+	}
+	sb.WriteString(fmt.Sprintf("- **Workspace:** %s\n", strings.ToUpper(string(b.Workspace))))
+	sb.WriteString(fmt.Sprintf("- **Fecha de creación:** %s\n", time.Now().Format("2006-01-02 15:04:05")))
+	return sb.String()
 }
 
 func excludeFileFromGit(worktreePath, pattern string) {

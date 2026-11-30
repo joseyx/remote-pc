@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -339,6 +340,56 @@ func TestSidebarResizeWiring(t *testing.T) {
 	}
 	if i := strings.Index(css, "@media (max-width: 768px)"); i < 0 || !strings.Contains(css[i:], ".sidebar-resizer {\n        display: none;") {
 		t.Error("the handle must be hidden on the stacked (mobile) layout")
+	}
+}
+
+// The "📋 Tarea" tab: its markup, assets and hooks, and the safe Markdown renderer it relies on
+// (the sheet can carry text pasted from an external tracker).
+func TestTaskDocTabIsWired(t *testing.T) {
+	isolateStaticOverrides(t)
+	get := func(path string) string {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected status 200 for %s, got %d", path, rec.Code)
+		}
+		return strings.ReplaceAll(rec.Body.String(), "\r\n", "\n")
+	}
+	checks := map[string][]string{
+		"/": {`id="tab-btn-task" onclick="switchWorkspaceTab('task')"`, `id="tab-pane-task"`, `id="taskdoc-main"`,
+			`id="taskdoc-side"`, `src="js/taskdoc.js?v=`, `href="css/taskdoc.css?v=`},
+		"/js/taskdoc.js": {"function loadTaskDoc", "function onTaskDocChanged", "/task${path}", "`/checkboxes/${index}`", "'/sections/notes'",
+			"html(token) { return escapeHtml(", "taskDocSafeUrl(token.href)", "rel=\"noopener noreferrer\"",
+			"boxes.length === doc.checkboxes", "baseHash"},
+		"/js/workspaces.js": {"} else if (tab === 'task') {\n        loadTaskDoc();", "} else if (activeTab === 'task') {\n        loadTaskDoc();"},
+		"/js/app.js":        {"taskdoc: { running: false, again: false }", "else if (kind === 'taskdoc') onTaskDocChanged();"},
+		"/css/taskdoc.css":  {".taskdoc-layout", ".taskdoc-side", ".taskdoc-editor", ".taskdoc-check"},
+	}
+	for path, wants := range checks {
+		body := get(path)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s should contain %q", path, want)
+			}
+		}
+	}
+	// Ids reach handlers through data-* attributes: an HTML-escaped value inside inline JavaScript
+	// is decoded back before the handler runs.
+	taskJS := get("/js/taskdoc.js")
+	if regexp.MustCompile(`on\w+="[^"]*\$\{`).MatchString(taskJS) {
+		t.Error("taskdoc.js must not interpolate values into inline event handlers")
+	}
+	for _, want := range []string{`data-project="${escapeHtml(link.projectId)}"`, "openProjectAtTask(projectLink.dataset.project, projectLink.dataset.task)",
+		"baseHash: taskDocState.editBaseHash", "baseHash: taskDocState.notesBaseHash", "taskDocBoxText(input.closest('li'))"} {
+		if !strings.Contains(taskJS, want) {
+			t.Errorf("taskdoc.js should contain %q", want)
+		}
+	}
+	index := get("/")
+	taskAt, appAt := strings.Index(index, `src="js/taskdoc.js?v=`), strings.Index(index, `src="js/app.js?v=`)
+	if taskAt < 0 || appAt < 0 || taskAt > appAt {
+		t.Error("taskdoc.js must load before app.js, which calls it on the taskdoc hint")
 	}
 }
 
