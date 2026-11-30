@@ -28,6 +28,7 @@ import (
 	"orbit/internal/git"
 	"orbit/internal/obsidian"
 	"orbit/internal/plugin"
+	"orbit/internal/project"
 	"orbit/internal/services"
 	"orbit/internal/session"
 	"orbit/internal/system"
@@ -57,6 +58,9 @@ type Server struct {
 
 	clickupStore  *clickup.Store
 	clickupPoller *clickup.Poller
+
+	projectMgr    *project.Manager
+	projectStarts sync.Map // "<project>/<task key>" while its bubble is being created
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -75,6 +79,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 
 	calendarMgr := calendar.NewManager(filepath.Join(dataDir, "calendar_notes"))
 	clickupStore, clickupPoller := newClickUpPoller(dataDir, pluginMgr, calendarMgr, events)
+	projectMgr := newProjectManager(dataDir, events)
 
 	return &Server{
 		cfg:           cfg,
@@ -89,6 +94,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		version:       version,
 		clickupStore:  clickupStore,
 		clickupPoller: clickupPoller,
+		projectMgr:    projectMgr,
 	}
 }
 
@@ -179,6 +185,16 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/clickup/mentions", s.withAuth(s.handleClickUpMentions))
 	mux.HandleFunc("POST /api/clickup/mentions/{id}/done", s.withAuth(s.handleClickUpMentionDone))
 	mux.HandleFunc("POST /api/clickup/poll", s.withAuth(s.handleClickUpPoll))
+
+	// Projects: phases, tasks, dependencies and waits linked to bubbles (internal/project)
+	mux.HandleFunc("GET /api/projects", s.withAuth(s.handleListProjects))
+	mux.HandleFunc("POST /api/projects", s.withAuth(s.handleCreateProject))
+	mux.HandleFunc("GET /api/projects/{id}", s.withAuth(s.handleGetProject))
+	mux.HandleFunc("PUT /api/projects/{id}", s.withAuth(s.handleReplaceProject))
+	mux.HandleFunc("DELETE /api/projects/{id}", s.withAuth(s.handleDeleteProject))
+	mux.HandleFunc("PATCH /api/projects/{id}/tasks/{key}", s.withAuth(s.handlePatchProjectTask))
+	mux.HandleFunc("POST /api/projects/{id}/sync", s.withAuth(s.handleSyncProject))
+	mux.HandleFunc("POST /api/projects/{id}/tasks/{key}/bubble", s.withAuth(s.handleStartProjectTask))
 
 	// Embedded Desktop Web Dashboard (with hot-reload support if static assets exist on disk)
 	mux.Handle("/", web.Handler(s.cfg.DataDir))
@@ -1113,29 +1129,38 @@ func (s *Server) handleCreateBubble(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.SpawnSession && b != nil && b.Path != "" {
-		role := strings.ToLower(strings.TrimSpace(req.SessionRole))
-		if role == "" {
-			role = "shell"
-		}
-		cmd := s.cfg.DefaultShell
-		if role == "claude" {
-			cmd = "claude"
-		}
-		sName := fmt.Sprintf("%s (%s)", b.Name, role)
-		sess, err := s.manager.CreateBubbleSession(sName, b.Path, cmd, b.ID, role, 120, 30)
-		if err == nil && sess != nil {
-			if b.Metadata == nil {
-				b.Metadata = make(map[string]string)
-			}
-			b.Metadata["session_id"] = sess.ID
-			b.Metadata["session_role"] = role
-		}
+	if req.SpawnSession {
+		s.spawnBubbleSession(b, req.SessionRole)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(b)
+}
+
+// spawnBubbleSession opens a terminal in a new bubble ("claude" runs Claude Code, anything else the
+// default shell) and records it in the bubble's metadata.
+func (s *Server) spawnBubbleSession(b *bubble.Bubble, sessionRole string) {
+	if b == nil || b.Path == "" {
+		return
+	}
+	role := strings.ToLower(strings.TrimSpace(sessionRole))
+	if role == "" {
+		role = "shell"
+	}
+	cmd := s.cfg.DefaultShell
+	if role == "claude" {
+		cmd = "claude"
+	}
+	sName := fmt.Sprintf("%s (%s)", b.Name, role)
+	sess, err := s.manager.CreateBubbleSession(sName, b.Path, cmd, b.ID, role, 120, 30)
+	if err == nil && sess != nil {
+		if b.Metadata == nil {
+			b.Metadata = make(map[string]string)
+		}
+		b.Metadata["session_id"] = sess.ID
+		b.Metadata["session_role"] = role
+	}
 }
 
 func (s *Server) handleDeleteBubble(w http.ResponseWriter, r *http.Request) {

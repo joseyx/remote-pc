@@ -9,7 +9,27 @@ import (
 	"testing"
 )
 
+// readStatic returns an embedded asset with CRLF line endings normalized to LF: Windows checkouts
+// may convert the assets, and the checks use "\n".
+func readStatic(t *testing.T, name string) string {
+	t.Helper()
+	data, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return strings.ReplaceAll(string(data), "\r\n", "\n")
+}
+
+// isolateStaticOverrides keeps Handler() on the embedded assets: ORBIT_STATIC_DIR or an installed
+// %LOCALAPPDATA%\Orbit\static would otherwise be served instead of the code under test.
+func isolateStaticOverrides(t *testing.T) {
+	t.Helper()
+	t.Setenv("ORBIT_STATIC_DIR", "")
+	t.Setenv("LOCALAPPDATA", "")
+}
+
 func TestHandler(t *testing.T) {
+	isolateStaticOverrides(t)
 	h := Handler()
 
 	paths := []string{
@@ -33,6 +53,10 @@ func TestHandler(t *testing.T) {
 		"/js/palette.js",
 		"/js/system.js",
 		"/js/app.js",
+		"/js/projects.js",
+		"/js/project-sidebar.js",
+		"/js/sidebar-resize.js",
+		"/css/projects.css",
 	}
 
 	for _, p := range paths {
@@ -49,10 +73,7 @@ func TestHandler(t *testing.T) {
 // The "PR abierta" status must be wired in the status config, its badge style
 // and both pickers (the bubble card menu and the new-bubble wizard).
 func TestPROpenStatusIsWired(t *testing.T) {
-	// Check the embedded assets, not an installed override (ORBIT_STATIC_DIR or
-	// %LOCALAPPDATA%\Orbit\static).
-	t.Setenv("ORBIT_STATIC_DIR", "")
-	t.Setenv("LOCALAPPDATA", "")
+	isolateStaticOverrides(t)
 	get := func(path string) string {
 		req := httptest.NewRequest("GET", path, nil)
 		rec := httptest.NewRecorder()
@@ -77,7 +98,27 @@ func TestPROpenStatusIsWired(t *testing.T) {
 	}
 }
 
+// selectBubble(id) expects a bubble id. Passing the bubble object made
+// "▶ Retomar" (standup) and "🌙 Handoff" (end of day) silently do nothing.
+func TestCalendarSelectsBubblesByID(t *testing.T) {
+	isolateStaticOverrides(t)
+	req := httptest.NewRequest("GET", "/js/calendar.js", nil)
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200 for calendar.js, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "selectBubble(target)") {
+		t.Fatal("calendar.js must call selectBubble with the bubble id, not the bubble object")
+	}
+	if !strings.Contains(body, "selectBubble(target.id)") {
+		t.Fatal("calendar.js should select the resumed bubble by id")
+	}
+}
+
 func TestExtractStaticAssetsAndOverride(t *testing.T) {
+	isolateStaticOverrides(t)
 	tempDir := t.TempDir()
 	staticDir := filepath.Join(tempDir, "static")
 
@@ -107,5 +148,159 @@ func TestExtractStaticAssetsAndOverride(t *testing.T) {
 	}
 	if rec.Body.String() != string(customContent) {
 		t.Errorf("expected hot reloaded body %q, got %q", string(customContent), rec.Body.String())
+	}
+}
+
+// TestProjectsPanelWiring pins the projects panel to the page: its assets are linked with a cache
+// buster, the handlers the markup calls exist in projects.js, and the workspaces button no longer
+// uses the "Proyectos" label.
+func TestProjectsPanelWiring(t *testing.T) {
+	read := func(name string) string { return readStatic(t, name) }
+	index := read("index.html")
+	for _, want := range []string{
+		`href="css/projects.css?v=`, `src="js/projects.js?v=`,
+		`id="header-projects-btn"`, `id="header-projects-badge"`, `id="projects-panel"`, `id="projects-content"`,
+		"⚙️ Workspaces",
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html lacks %q", want)
+		}
+	}
+	if strings.Contains(index, "⚙️ Proyectos") || strings.Contains(read("js/workspaces.js"), "⚙️ Proyectos") {
+		t.Error("the workspaces button must be labeled Workspaces")
+	}
+
+	js := read("js/projects.js")
+	for _, fn := range []string{"toggleProjectsPanel", "openProjectsPanel", "closeProjectsPanel", "selectProject", "refreshProjects", "initProjectsPanel", "onProjectsBubblesChanged"} {
+		if !strings.Contains(js, "function "+fn+"(") {
+			t.Errorf("projects.js lacks function %s", fn)
+		}
+	}
+	if strings.Contains(js, "innerHTML") {
+		t.Error("projects.js must build the DOM with textContent only (tracker text is untrusted)")
+	}
+	// Only a 503 means projects.json is unavailable; other errors (401, restarts) keep the data.
+	// Busy flags are per project and task; a highlight timer only clears its own highlight.
+	for _, want := range []string{
+		"if (res.status === 503) {", "} else if (!res.ok) {",
+		"function pjBusyKey(projectId, key) {", "projectsBusy.add(pjBusyKey(",
+		"if (projectFocus !== focus) return;",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("projects.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, "projectsAvailable = res.ok") || strings.Contains(js, "projectsBusy.has(t.key)") || strings.Contains(js, "projectsBusy.add(key)") {
+		t.Error("projects.js must not treat every error as unavailable nor key busy flags by task alone")
+	}
+	app := read("js/app.js")
+	for _, want := range []string{"initProjectsPanel()", "projects: { running: false, again: false }", "refreshFromEvent('projects')"} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.js lacks %q", want)
+		}
+	}
+	if !strings.Contains(read("js/palette.js"), "Abrir proyectos") {
+		t.Error("the command palette lacks «Abrir proyectos»")
+	}
+}
+
+// TestProjectSidebarWiring pins the sidebar's project chips and the "Agrupar por proyecto"
+// toggle: the script is linked after projects.js, the toggle is separate from the 4 sort chips,
+// grouping composes with the sort (no drag while grouped), a stored "project" sort is migrated,
+// and the chip click does not select the bubble underneath.
+func TestProjectSidebarWiring(t *testing.T) {
+	read := func(name string) string { return readStatic(t, name) }
+	index := read("index.html")
+	projectsAt := strings.Index(index, `src="js/projects.js?v=`)
+	sidebarAt := strings.Index(index, `src="js/project-sidebar.js?v=`)
+	if projectsAt < 0 || sidebarAt < projectsAt {
+		t.Error("project-sidebar.js must be linked with ?v= after projects.js")
+	}
+	if strings.Contains(index, `sort-chip-project`) || strings.Contains(index, `setBubbleSortMode('project')`) {
+		t.Error("grouping must not be a sort chip anymore")
+	}
+	if !strings.Contains(index, `id="btn-group-by-project" onclick="toggleGroupByProject()"`) {
+		t.Error("index.html lacks the «Agrupar por proyecto» toggle")
+	}
+	state := read("js/state.js")
+	for _, want := range []string{"GROUP_BY_PROJECT_KEY = 'orbit.sidebar.groupByProject'", "if (bubbleSortMode === 'project') {", "bubbleSortMode = 'alpha';"} {
+		if !strings.Contains(state, want) {
+			t.Errorf("state.js lacks the grouping state/migration %q", want)
+		}
+	}
+
+	sidebar := read("js/project-sidebar.js")
+	for _, fn := range []string{"setProjectSidebarData", "projectChipHtml", "renderProjectGroupedHtml", "toggleProjectGroup", "onBubbleProjectChipClick"} {
+		if !strings.Contains(sidebar, "function "+fn+"(") {
+			t.Errorf("project-sidebar.js lacks function %s", fn)
+		}
+	}
+	if !strings.Contains(sidebar, "e.stopPropagation()") || !strings.Contains(sidebar, "projectSafeColor(") {
+		t.Error("the chip must stop propagation and colors must go through projectSafeColor")
+	}
+
+	ws := read("js/workspaces.js")
+	for _, want := range []string{
+		"if (groupBubblesByProject && typeof renderProjectGroupedHtml === 'function')",
+		"renderProjectGroupedHtml(filtered, renderBubbleCardHtml)", "projectChipHtml(b)",
+		"function toggleGroupByProject(", "return bubbleSortMode === 'custom' && !groupBubblesByProject;",
+		"['alpha', 'priority', 'status', 'custom'].forEach",
+	} {
+		if !strings.Contains(ws, want) {
+			t.Errorf("workspaces.js lacks %q", want)
+		}
+	}
+	// Every drag handler goes through the same gate.
+	if strings.Contains(ws, "if (bubbleSortMode !== 'custom'") {
+		t.Error("drag handlers must use bubbleDragEnabled()")
+	}
+	projects := read("js/projects.js")
+	for _, want := range []string{"function openProjectAtTask(", "setProjectSidebarData(projectsList, links)", "function projectSafeColor("} {
+		if !strings.Contains(projects, want) {
+			t.Errorf("projects.js lacks %q", want)
+		}
+	}
+	// Cards keep the same gap when grouped.
+	if css := read("css/projects.css"); !strings.Contains(css, "gap: var(--bubble-card-gap, 8px)") {
+		t.Error("grouped sections must use the list's card gap")
+	}
+}
+
+// TestSidebarResizeWiring pins the resizable sidebar: the handle sits between the sidebar and the
+// main area, the script is loaded before app.js (which initializes it), the drag disables text
+// selection and iframes, and the handle is hidden where the sidebar is stacked (mobile).
+func TestSidebarResizeWiring(t *testing.T) {
+	read := func(name string) string { return readStatic(t, name) }
+	index := read("index.html")
+	aside, handle, main := strings.Index(index, "</aside>"), strings.Index(index, `id="sidebar-resizer"`), strings.Index(index, `<main class="main-workspace"`)
+	if handle < 0 || handle < aside || handle > main || !strings.Contains(index, `role="separator"`) {
+		t.Error("the sidebar handle must sit between the sidebar and the main area, as a separator")
+	}
+	resizeAt, appAt := strings.Index(index, `src="js/sidebar-resize.js?v=`), strings.Index(index, `src="js/app.js?v=`)
+	if resizeAt < 0 || resizeAt > appAt {
+		t.Error("sidebar-resize.js must be linked with ?v= before app.js")
+	}
+	if !strings.Contains(read("js/app.js"), "initSidebarResize();") {
+		t.Error("app.js must initialize the sidebar handle")
+	}
+
+	js := read("js/sidebar-resize.js")
+	for _, want := range []string{
+		"SIDEBAR_MIN_WIDTH = 240", "SIDEBAR_MAX_WIDTH = 640", "SIDEBAR_MAX_VIEWPORT = 0.5", "SIDEBAR_COLLAPSE_AT = 160",
+		"'orbit.sidebar.width'", "setProperty('--sidebar-width'", "requestAnimationFrame(", "toggleSidebar()",
+		"addEventListener('dblclick'", "function refitMainArea(", "fitActiveTerminal()", "updateSplitDimensions()",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("sidebar-resize.js lacks %q", want)
+		}
+	}
+	css := read("css/layout.css")
+	for _, want := range []string{"body.is-resizing-sidebar iframe {\n    pointer-events: none;", "user-select: none;", ".sidebar.collapsed + .sidebar-resizer", "cursor: col-resize;"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("layout.css lacks %q", want)
+		}
+	}
+	if i := strings.Index(css, "@media (max-width: 768px)"); i < 0 || !strings.Contains(css[i:], ".sidebar-resizer {\n        display: none;") {
+		t.Error("the handle must be hidden on the stacked (mobile) layout")
 	}
 }

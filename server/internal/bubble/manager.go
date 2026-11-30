@@ -966,10 +966,15 @@ func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
 		bashPath = "bash.exe"
 	}
 
+	req.BranchPrefix = strings.ToLower(strings.TrimSpace(req.BranchPrefix))
+	if err := checkBranchPrefix(req.BranchPrefix); err != nil {
+		return nil, err
+	}
+
 	switch req.Workspace {
 	case WorkspaceAditum:
 		startScript := `/c/Users/Jose/bin/start-worktree.sh`
-		target := req.TaskID
+		target := prefixedTaskID(WorkspaceAditum, req.TaskID, req.BranchPrefix)
 		if req.CloneBranch != "" {
 			target = strings.TrimPrefix(req.CloneBranch, "origin/")
 		}
@@ -1094,7 +1099,7 @@ func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
 		}
 		baseBranch = strings.TrimPrefix(baseBranch, "origin/")
 
-		branchName := req.TaskID
+		branchName := prefixedTaskID(WorkspaceBrif, req.TaskID, req.BranchPrefix)
 		if req.CloneBranch != "" {
 			branchName = strings.TrimPrefix(req.CloneBranch, "origin/")
 		} else if !strings.HasPrefix(branchName, "feat/") && !strings.HasPrefix(branchName, "fix/") {
@@ -1170,7 +1175,7 @@ func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
 		}
 		baseBranch = strings.TrimPrefix(baseBranch, "origin/")
 
-		branchName := req.TaskID
+		branchName := prefixedTaskID(ws.Type, req.TaskID, req.BranchPrefix)
 		if req.CloneBranch != "" {
 			branchName = strings.TrimPrefix(req.CloneBranch, "origin/")
 		}

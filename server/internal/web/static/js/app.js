@@ -119,6 +119,7 @@ async function fetchSessions() {
 window.addEventListener('DOMContentLoaded', async () => {
     applyTerminalFontSize();
     updateSortBarUI();
+    initSidebarResize();
     initSplitResizer();
     initTerminalResizeObserver();
     initSysStatsDrag();
@@ -126,6 +127,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     connectEventsChannel();
     loadPlugins();
     initClickUpInbox();
+    initProjectsPanel();
     checkForUpdates(true);
     setInterval(fetchServerAndSessions, 3500);
     setInterval(fetchSystemStats, 5000);
@@ -232,6 +234,7 @@ const eventRefreshState = {
     sessions: { running: false, again: false },
     workspaces: { running: false, again: false },
     clickup: { running: false, again: false },
+    projects: { running: false, again: false },
 };
 
 function isEventsChannelLive() {
@@ -255,6 +258,7 @@ function connectEventsChannel() {
         refreshFromEvent('bubbles');
         refreshFromEvent('sessions');
         refreshFromEvent('clickup');
+        refreshFromEvent('projects');
     };
     ws.onmessage = (ev) => {
         let msg;
@@ -279,9 +283,15 @@ async function refreshFromEvent(kind) {
     try {
         do {
             st.again = false;
-            if (kind === 'bubbles') await fetchBubbles({ onlyIfChanged: true });
+            if (kind === 'bubbles') {
+                const before = lastBubblesJson;
+                await fetchBubbles({ onlyIfChanged: true });
+                // The open project shows each task's bubble: follow real changes only.
+                if (lastBubblesJson !== before) onProjectsBubblesChanged();
+            }
             else if (kind === 'workspaces') await fetchWorkspaces({ onlyIfChanged: true });
             else if (kind === 'clickup') await refreshClickUpMentions();
+            else if (kind === 'projects') await refreshProjects();
             else await fetchSessions();
         } while (st.again);
     } finally {
