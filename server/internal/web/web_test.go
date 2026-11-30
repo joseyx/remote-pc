@@ -392,3 +392,22 @@ func TestTaskDocTabIsWired(t *testing.T) {
 		t.Error("taskdoc.js must load before app.js, which calls it on the taskdoc hint")
 	}
 }
+
+// The VPN widget shows every state the server reports: "Disconnecting" keeps the button disabled
+// like "Connecting", and "Error" shows the reason instead of a plain "Desconectada".
+func TestVPNStatesAreWired(t *testing.T) {
+	system := readStatic(t, "js/system.js")
+	for _, want := range []string{
+		`vpn.state === "Connecting" || vpn.state === "Disconnecting"`,
+		`"VPN: Desconectando..."`,
+		`vpn.state === "Error"`,
+		`vpn.error || "Windscribe no respondió"`,
+	} {
+		if !strings.Contains(system, want) {
+			t.Errorf("system.js should contain %q", want)
+		}
+	}
+	if !strings.Contains(readStatic(t, "css/bubbles.css"), ".vpn-dot.error") {
+		t.Error("bubbles.css should style .vpn-dot.error")
+	}
+}
