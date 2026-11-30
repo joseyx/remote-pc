@@ -24,10 +24,15 @@ let projectsListSeq = 0;
 let projectViewSeq = 0;
 let projectsSelectedId = projectsReadStored();
 const projectsCollapsed = new Set(); // "<project>/<section>" collapsed by the user
-const projectsBusy = new Set();      // task keys with a request in flight
+const projectsBusy = new Set();      // pjBusyKey(project, task) with a request in flight
 let projectWaitDraft = null;         // { key, reason, until } while a wait editor is open
 let projectFocus = null;             // { key, until, scrolled }: task highlighted from a sidebar chip
 const PROJECT_FOCUS_MS = 3000;
+
+// Task keys are unique per project only ("F0-01" can exist in two projects).
+function pjBusyKey(projectId, key) {
+    return projectId + '/' + key;
+}
 
 function projectsReadStored() {
     try { return localStorage.getItem(PROJECTS_SELECTED_KEY) || ''; } catch (e) { return ''; }
@@ -132,11 +137,14 @@ function openProjectAtTask(projectId, taskKey) {
         projectView = null;
         projectWaitDraft = null;
     }
-    projectFocus = taskKey ? { key: taskKey, until: Date.now() + PROJECT_FOCUS_MS, scrolled: false } : null;
+    const focus = taskKey ? { key: taskKey, until: Date.now() + PROJECT_FOCUS_MS, scrolled: false } : null;
+    projectFocus = focus;
     openProjectsPanel();
-    // Drop the highlight when the window ends, unless another render already did.
+    if (!focus) return;
+    // Drop this highlight when its window ends; a later chip click owns its own (and its timer).
     setTimeout(() => {
-        if (projectFocus && Date.now() > projectFocus.until) projectFocus = null;
+        if (projectFocus !== focus) return;
+        projectFocus = null;
         document.querySelectorAll('.pj-task.is-focused').forEach(r => r.classList.remove('is-focused'));
     }, PROJECT_FOCUS_MS + 50);
 }
@@ -146,14 +154,21 @@ async function refreshProjects() {
     try {
         const res = await fetch('/api/projects', { headers: projectsHeaders(false) });
         if (seq !== projectsListSeq) return;
-        projectsAvailable = res.ok;
-        let links = [];
-        if (!res.ok) {
+        if (res.status === 503) {
+            // projects.json could not be read: the feature is off until the daemon restarts.
+            projectsAvailable = false;
             projectsList = [];
             projectsReadyCount = 0;
-        } else {
+        } else if (!res.ok) {
+            // 401 (token rotated), a restart in progress…: keep what is on screen; the next hint or
+            // the periodic refresh tries again.
+            return;
+        }
+        let links = [];
+        if (res.ok) {
             const data = await res.json();
             if (seq !== projectsListSeq) return;
+            projectsAvailable = true;
             projectsList = Array.isArray(data.projects) ? data.projects : [];
             projectsReadyCount = Number(data.readyCount) || 0;
             links = Array.isArray(data.bubbleLinks) ? data.bubbleLinks : [];
@@ -403,7 +418,7 @@ function renderProjectStatusSelect(v, t) {
     });
     sel.value = t.status;
     sel.title = t.externalStatus ? `En el tracker: «${t.externalStatus}». El próximo sync puede cambiarlo.` : 'Estado de la tarea';
-    sel.disabled = projectsBusy.has(t.key);
+    sel.disabled = projectsBusy.has(pjBusyKey(v.id, t.key));
     sel.onchange = () => patchProjectTask(v.id, t.key, { status: sel.value });
     return sel;
 }
@@ -495,8 +510,8 @@ function renderProjectBubbleAction(v, t) {
         return chip;
     }
     if (t.external || !v.workspaceFound || t.status === 'done') return null;
-    const btn = pjEl('button', 'btn btn-sm pj-create-bubble', projectsBusy.has(t.key) ? 'Creando…' : '▶ Crear bubble');
-    btn.disabled = projectsBusy.has(t.key);
+    const btn = pjEl('button', 'btn btn-sm pj-create-bubble', projectsBusy.has(pjBusyKey(v.id, t.key)) ? 'Creando…' : '▶ Crear bubble');
+    btn.disabled = projectsBusy.has(pjBusyKey(v.id, t.key));
     btn.title = t.plannedBranch ? `Crea la rama ${t.plannedBranch} desde ${t.plannedBase}` : 'Crear la bubble de la tarea';
     btn.onclick = () => createProjectTaskBubble(v, t);
     return btn;
@@ -515,7 +530,7 @@ function openProjectBubble(id) {
 }
 
 async function patchProjectTask(projectId, key, body, closeEditor) {
-    projectsBusy.add(key);
+    projectsBusy.add(pjBusyKey(projectId, key));
     renderProjectsPanel();
     try {
         const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(key)}`, {
@@ -530,7 +545,7 @@ async function patchProjectTask(projectId, key, body, closeEditor) {
     } catch (e) {
         appAlert('No se pudo actualizar la tarea: ' + (e.message || e), 'Proyectos');
     } finally {
-        projectsBusy.delete(key);
+        projectsBusy.delete(pjBusyKey(projectId, key));
         renderProjectsPanel();
         refreshProjects(); // badge
     }
@@ -543,7 +558,7 @@ async function createProjectTaskBubble(v, t) {
         `Se creará la rama ${branch}${base} en el workspace ${v.workspace}, con un TASK.md con el título, resumen y enlace de la tarea.`,
         `Crear bubble para ${t.key}`, 'Crear bubble', 'Cancelar', false, '🫧');
     if (!ok) return;
-    projectsBusy.add(t.key);
+    projectsBusy.add(pjBusyKey(v.id, t.key));
     renderProjectsPanel();
     showToast(`Creando la bubble de ${t.key}…`);
     try {
@@ -559,7 +574,7 @@ async function createProjectTaskBubble(v, t) {
     } catch (e) {
         appAlert('No se pudo crear la bubble: ' + (e.message || e), 'Proyectos');
     } finally {
-        projectsBusy.delete(t.key);
+        projectsBusy.delete(pjBusyKey(v.id, t.key));
         await loadProjectView();
     }
 }

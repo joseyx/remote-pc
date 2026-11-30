@@ -9,7 +9,27 @@ import (
 	"testing"
 )
 
+// readStatic returns an embedded asset with CRLF line endings normalized to LF: Windows checkouts
+// may convert the assets, and the checks use "\n".
+func readStatic(t *testing.T, name string) string {
+	t.Helper()
+	data, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return strings.ReplaceAll(string(data), "\r\n", "\n")
+}
+
+// isolateStaticOverrides keeps Handler() on the embedded assets: ORBIT_STATIC_DIR or an installed
+// %LOCALAPPDATA%\Orbit\static would otherwise be served instead of the code under test.
+func isolateStaticOverrides(t *testing.T) {
+	t.Helper()
+	t.Setenv("ORBIT_STATIC_DIR", "")
+	t.Setenv("LOCALAPPDATA", "")
+}
+
 func TestHandler(t *testing.T) {
+	isolateStaticOverrides(t)
 	h := Handler()
 
 	paths := []string{
@@ -51,6 +71,7 @@ func TestHandler(t *testing.T) {
 }
 
 func TestExtractStaticAssetsAndOverride(t *testing.T) {
+	isolateStaticOverrides(t)
 	tempDir := t.TempDir()
 	staticDir := filepath.Join(tempDir, "static")
 
@@ -87,13 +108,7 @@ func TestExtractStaticAssetsAndOverride(t *testing.T) {
 // buster, the handlers the markup calls exist in projects.js, and the workspaces button no longer
 // uses the "Proyectos" label.
 func TestProjectsPanelWiring(t *testing.T) {
-	read := func(name string) string {
-		data, err := staticFS.ReadFile("static/" + name)
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		return string(data)
-	}
+	read := func(name string) string { return readStatic(t, name) }
 	index := read("index.html")
 	for _, want := range []string{
 		`href="css/projects.css?v=`, `src="js/projects.js?v=`,
@@ -117,6 +132,20 @@ func TestProjectsPanelWiring(t *testing.T) {
 	if strings.Contains(js, "innerHTML") {
 		t.Error("projects.js must build the DOM with textContent only (tracker text is untrusted)")
 	}
+	// Only a 503 means projects.json is unavailable; other errors (401, restarts) keep the data.
+	// Busy flags are per project and task; a highlight timer only clears its own highlight.
+	for _, want := range []string{
+		"if (res.status === 503) {", "} else if (!res.ok) {",
+		"function pjBusyKey(projectId, key) {", "projectsBusy.add(pjBusyKey(",
+		"if (projectFocus !== focus) return;",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("projects.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, "projectsAvailable = res.ok") || strings.Contains(js, "projectsBusy.has(t.key)") || strings.Contains(js, "projectsBusy.add(key)") {
+		t.Error("projects.js must not treat every error as unavailable nor key busy flags by task alone")
+	}
 	app := read("js/app.js")
 	for _, want := range []string{"initProjectsPanel()", "projects: { running: false, again: false }", "refreshFromEvent('projects')"} {
 		if !strings.Contains(app, want) {
@@ -133,13 +162,7 @@ func TestProjectsPanelWiring(t *testing.T) {
 // grouping composes with the sort (no drag while grouped), a stored "project" sort is migrated,
 // and the chip click does not select the bubble underneath.
 func TestProjectSidebarWiring(t *testing.T) {
-	read := func(name string) string {
-		data, err := staticFS.ReadFile("static/" + name)
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		return string(data)
-	}
+	read := func(name string) string { return readStatic(t, name) }
 	index := read("index.html")
 	projectsAt := strings.Index(index, `src="js/projects.js?v=`)
 	sidebarAt := strings.Index(index, `src="js/project-sidebar.js?v=`)
@@ -200,14 +223,7 @@ func TestProjectSidebarWiring(t *testing.T) {
 // main area, the script is loaded before app.js (which initializes it), the drag disables text
 // selection and iframes, and the handle is hidden where the sidebar is stacked (mobile).
 func TestSidebarResizeWiring(t *testing.T) {
-	read := func(name string) string {
-		data, err := staticFS.ReadFile("static/" + name)
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		// Windows checkouts may convert the assets to CRLF; the checks below use "\n".
-		return strings.ReplaceAll(string(data), "\r\n", "\n")
-	}
+	read := func(name string) string { return readStatic(t, name) }
 	index := read("index.html")
 	aside, handle, main := strings.Index(index, "</aside>"), strings.Index(index, `id="sidebar-resizer"`), strings.Index(index, `<main class="main-workspace"`)
 	if handle < 0 || handle < aside || handle > main || !strings.Contains(index, `role="separator"`) {
