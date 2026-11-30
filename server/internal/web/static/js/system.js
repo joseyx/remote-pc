@@ -57,17 +57,41 @@ function updateVpnUI(vpn) {
         return;
     }
 
-    if (vpn.state === "Connecting") {
-        hText.textContent = "VPN: Conectando...";
+    hText.title = vpn.state === "Error" && vpn.error ? vpn.error : '';
+    mIp.title = '';
+
+    if (vpn.state === "Connecting" || vpn.state === "Disconnecting") {
+        // While the tunnel changes, the button stays disabled: a click would start the opposite change.
+        const going = vpn.state === "Connecting";
+        hText.textContent = going ? "VPN: Conectando..." : "VPN: Desconectando...";
         hDot.className = "vpn-dot connecting";
         mDot.className = "vpn-dot connecting";
-        mLoc.textContent = "Conectando túnel...";
-        mIp.textContent = "Estableciendo conexión segura";
+        mLoc.textContent = going ? "Conectando túnel..." : "Cerrando túnel...";
+        mIp.textContent = going ? "Estableciendo conexión segura" : "Volviendo a la conexión directa";
         mBtn.disabled = true;
         mBtn.textContent = "...";
         if (modDot) modDot.className = "vpn-dot connecting";
-        if (modLoc) modLoc.textContent = "Conectando...";
-        if (modBtn) { modBtn.disabled = true; modBtn.textContent = "Conectando..."; }
+        if (modLoc) modLoc.textContent = going ? "Conectando..." : "Desconectando...";
+        if (modBtn) { modBtn.disabled = true; modBtn.textContent = going ? "Conectando..." : "Desconectando..."; }
+    } else if (vpn.state === "Error") {
+        const reason = vpn.error || "Windscribe no respondió";
+        hText.textContent = "VPN: Error";
+        hDot.className = "vpn-dot error";
+        mDot.className = "vpn-dot error";
+        mLoc.textContent = "Error de Windscribe";
+        mIp.textContent = reason;
+        mIp.title = reason;
+        mBtn.disabled = false;
+        mBtn.className = "btn btn-primary btn-sm";
+        mBtn.textContent = "Conectar";
+        if (modDot) modDot.className = "vpn-dot error";
+        if (modLoc) modLoc.textContent = "Error de Windscribe";
+        if (modIp) modIp.textContent = reason;
+        if (modBtn) {
+            modBtn.disabled = false;
+            modBtn.className = "btn btn-primary";
+            modBtn.textContent = "Conectar";
+        }
     } else if (vpn.connected) {
         const locStr = vpn.location || "Protegido";
         hText.textContent = `VPN: ${locStr}`;

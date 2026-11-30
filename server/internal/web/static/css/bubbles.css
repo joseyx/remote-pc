@@ -688,6 +688,11 @@
     box-shadow: 0 0 6px var(--amber);
 }
 
+.vpn-dot.error {
+    background-color: var(--red);
+    box-shadow: 0 0 6px var(--red);
+}
+
 .vpn-mini-text {
     display: flex;
     flex-direction: column;
