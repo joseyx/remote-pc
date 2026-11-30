@@ -79,6 +79,18 @@ func TestParseStatus(t *testing.T) {
 			sawConnection: true,
 		},
 		{
+			name:          "older CLI disconnecting is not connecting",
+			out:           "Connect state: Disconnecting\n",
+			want:          Status{Installed: true, State: "Disconnecting"},
+			sawConnection: true,
+		},
+		{
+			name:          "older CLI connecting",
+			out:           "Connect state: Connecting\n",
+			want:          Status{Installed: true, State: "Connecting"},
+			sawConnection: true,
+		},
+		{
 			name: "empty output",
 			out:  "",
 			want: Status{Installed: true, State: "Disconnected"},
@@ -108,17 +120,55 @@ func TestCLIError(t *testing.T) {
 	}
 }
 
-// The tests below run this test binary as a fake windscribe-cli (see TestFakeCLIProcess).
+// The tests below run this test binary as a fake windscribe-cli: TestMain turns it into the fake
+// CLI when ORBIT_VPN_FAKE_CLI names a mode, before any test runs.
 
 const (
 	fakeCLIEnv     = "ORBIT_VPN_FAKE_CLI"
 	fakeCLIConnect = "Login:       Logged in\r\nConnection:  Connected to Miami - Vice\r\nIP:          203.0.113.7 (VPN)\r\n"
 )
 
+func TestMain(m *testing.M) {
+	if mode := os.Getenv(fakeCLIEnv); mode != "" {
+		os.Exit(fakeCLI(mode))
+	}
+	os.Exit(m.Run())
+}
+
+// fakeCLI plays windscribe-cli in the given mode and returns its exit code.
+func fakeCLI(mode string) int {
+	switch mode {
+	case "status":
+		fmt.Print(fakeCLIConnect)
+		return 0
+	case "slow-status":
+		time.Sleep(800 * time.Millisecond)
+		fmt.Print(fakeCLIConnect)
+		return 0
+	case "hang":
+		time.Sleep(30 * time.Second)
+		return 0
+	case "fail-stdout":
+		fmt.Print("The Windscribe app is not running\r\n")
+		return 1
+	case "fail-stderr":
+		fmt.Fprint(os.Stderr, "Not logged in\r\n")
+		return 1
+	}
+	return 2
+}
+
 func runFakeCLI(t *testing.T, mode string, timeout time.Duration) ([]byte, error) {
 	t.Helper()
 	t.Setenv(fakeCLIEnv, mode)
-	return runCLI(os.Args[0], timeout, "-test.run=^TestFakeCLIProcess$")
+	return runCLI(os.Args[0], timeout, "status")
+}
+
+// fakeManager is a Manager whose CLI is this test binary in the given mode.
+func fakeManager(t *testing.T, mode string) *Manager {
+	t.Helper()
+	t.Setenv(fakeCLIEnv, mode)
+	return &Manager{cliPath: os.Args[0]}
 }
 
 func TestRunCLIReturnsWholeOutput(t *testing.T) {
@@ -144,18 +194,47 @@ func TestRunCLITimeoutIsAnError(t *testing.T) {
 	}
 }
 
-// TestFakeCLIProcess is not a real test: runFakeCLI starts the test binary with it as the only test
-// and the fake CLI mode in the environment.
-func TestFakeCLIProcess(t *testing.T) {
-	switch os.Getenv(fakeCLIEnv) {
-	case "":
-		return
-	case "status":
-		fmt.Print(fakeCLIConnect)
-		os.Exit(0)
-	case "hang":
-		time.Sleep(30 * time.Second)
-		os.Exit(0)
+func TestRefreshReportsTheCLIReason(t *testing.T) {
+	st := fakeManager(t, "fail-stdout").Refresh()
+	if st.State != "Error" || !strings.Contains(st.Error, "The Windscribe app is not running") {
+		t.Errorf("stdout reason: %+v", st)
 	}
-	os.Exit(2)
+	st = fakeManager(t, "fail-stderr").Refresh()
+	if st.State != "Error" || !strings.Contains(st.Error, "Not logged in") {
+		t.Errorf("stderr reason: %+v", st)
+	}
+	st = fakeManager(t, "status").Refresh()
+	if !st.Connected || st.Location != "Miami - Vice" || st.IP != "203.0.113.7" {
+		t.Errorf("connected: %+v", st)
+	}
+}
+
+func TestRefreshKeepsTheBusyStateWhenTheCLIFails(t *testing.T) {
+	m := fakeManager(t, "fail-stdout")
+	m.isBusy = true
+	m.lastStatus = Status{Installed: true, State: "Connecting"}
+	if st := m.Refresh(); st.State != "Connecting" {
+		t.Errorf("while connecting, a failing status must keep Connecting, got %+v", st)
+	}
+}
+
+func TestStatusDoesNotWaitForARunningRefresh(t *testing.T) {
+	m := fakeManager(t, "slow-status")
+	m.lastStatus = Status{Installed: true, State: "Disconnected"}
+	m.lastFetch = time.Now()
+
+	done := make(chan Status)
+	go func() { done <- m.Refresh() }()
+	time.Sleep(100 * time.Millisecond) // the CLI is now running
+
+	start := time.Now()
+	if st := m.Status(); st.State != "Disconnected" {
+		t.Errorf("cached status = %+v", st)
+	}
+	if elapsed := time.Since(start); elapsed > 300*time.Millisecond {
+		t.Errorf("Status waited %s for the running CLI", elapsed)
+	}
+	if st := <-done; !st.Connected {
+		t.Errorf("refresh result = %+v", st)
+	}
 }

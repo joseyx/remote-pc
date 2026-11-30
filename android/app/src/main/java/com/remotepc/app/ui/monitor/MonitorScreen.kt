@@ -275,6 +275,15 @@ fun MonitorScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
+                        // While the tunnel changes, both buttons stay disabled: a tap would start the opposite change.
+                        val vpnBusy = vpnStatus!!.state == "Connecting" || vpnStatus!!.state == "Disconnecting"
+                        val (vpnLabel, vpnLabelColor) = when {
+                            vpnStatus!!.connected -> "PROTECTED" to TerminalGreen
+                            vpnStatus!!.state == "Connecting" -> "CONNECTING" to TerminalAmber
+                            vpnStatus!!.state == "Disconnecting" -> "DISCONNECTING" to TerminalAmber
+                            vpnStatus!!.state == "Error" -> "ERROR" to TerminalRed
+                            else -> "DISCONNECTED" to TerminalTextDim
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -287,12 +296,12 @@ fun MonitorScreen(
                             }
 
                             Surface(
-                                color = if (vpnStatus!!.connected) TerminalGreen.copy(alpha = 0.15f) else TerminalTextDim.copy(alpha = 0.15f),
+                                color = vpnLabelColor.copy(alpha = 0.15f),
                                 shape = RoundedCornerShape(4.dp)
                             ) {
                                 Text(
-                                    text = if (vpnStatus!!.connected) "PROTECTED" else "DISCONNECTED",
-                                    color = if (vpnStatus!!.connected) TerminalGreen else TerminalTextDim,
+                                    text = vpnLabel,
+                                    color = vpnLabelColor,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -305,11 +314,17 @@ fun MonitorScreen(
                             Text("Location: ${vpnStatus!!.location} • IP: ${vpnStatus!!.ip}", color = TerminalTextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         }
 
+                        if (vpnStatus!!.state == "Error" && vpnStatus!!.error.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(vpnStatus!!.error, color = TerminalRedBright, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        }
+
                         Spacer(modifier = Modifier.height(12.dp))
 
                         if (vpnStatus!!.connected) {
                             Button(
                                 onClick = { disconnectVpn() },
+                                enabled = !vpnBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = TerminalRed.copy(alpha = 0.2f), contentColor = TerminalRedBright),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -325,6 +340,7 @@ fun MonitorScreen(
                         } else {
                             Button(
                                 onClick = { connectVpn("best", "wireguard") },
+                                enabled = !vpnBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = TerminalAccent),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()

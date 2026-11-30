@@ -3,6 +3,8 @@ package vpn
 import (
 	"bufio"
 	"bytes"
+	"errors"
+	"os/exec"
 	"strings"
 )
 
@@ -84,6 +86,8 @@ func applyLegacyConnectState(st *Status, val string) {
 		if _, loc, ok := strings.Cut(val, ":"); ok {
 			st.Location = strings.TrimSpace(loc)
 		}
+	case strings.HasPrefix(lower, "disconnecting"): // before "connecting", which it contains
+		st.State = "Disconnecting"
 	case strings.Contains(lower, "connecting") || strings.Contains(lower, "progress"):
 		st.State = "Connecting"
 	default:
@@ -109,11 +113,21 @@ func trimParenSuffix(s string) string {
 	return s
 }
 
-// cliError describes a failed windscribe-cli run, with the first line it printed if any.
+// cliError describes a failed windscribe-cli run with the first line it printed: on stdout, or on
+// stderr when stdout has nothing.
 func cliError(err error, out []byte) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if first = strings.TrimSpace(first); first != "" {
-		return err.Error() + ": " + first
+	detail := firstLine(out)
+	var exitErr *exec.ExitError
+	if detail == "" && errors.As(err, &exitErr) {
+		detail = firstLine(exitErr.Stderr)
+	}
+	if detail != "" {
+		return err.Error() + ": " + detail
 	}
 	return err.Error()
+}
+
+func firstLine(b []byte) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	return strings.TrimSpace(first)
 }

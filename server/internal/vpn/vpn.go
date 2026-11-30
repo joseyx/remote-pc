@@ -78,12 +78,22 @@ var AvailableProtocols = []ProtocolItem{
 	{ID: "ikev2", Name: "IKEv2", Description: "Fast reconnection", Ports: []string{"500"}},
 }
 
+// statusTTL is how long Status serves the cached result before asking the CLI again.
+const statusTTL = 25 * time.Second
+
+// statusTimeout bounds one "windscribe-cli status" run.
+const statusTimeout = 2 * time.Second
+
 type Manager struct {
 	mu         sync.RWMutex
 	cliPath    string
 	lastStatus Status
 	lastFetch  time.Time
 	isBusy     bool
+
+	// refreshMu lets one "status" run at a time. It runs without holding mu, so readers of the
+	// cached status never wait for the CLI.
+	refreshMu sync.Mutex
 }
 
 func NewManager() *Manager {
@@ -123,18 +133,10 @@ func findWindscribeCLI() string {
 	return ""
 }
 
-// runQuick runs a windscribe-cli command and returns its whole output.
-func (m *Manager) runQuick(timeout time.Duration, args ...string) ([]byte, error) {
-	if m.cliPath == "" {
-		return nil, exec.ErrNotFound
-	}
-	return runCLI(m.cliPath, timeout, args...)
-}
-
-// runCLI runs path with args and returns everything it wrote to stdout. A command still running
-// after timeout is killed and reported as an error (never as an empty, successful output). If the
-// command exits but a child process keeps the output pipe open, the output read within
-// pipeWaitDelay is returned without error.
+// runCLI runs path with args and returns everything it wrote to stdout. A command killed at the
+// timeout is reported as an error (never as an empty, successful output). If the command exits but
+// a child process keeps the output pipe open, the output read within pipeWaitDelay is returned
+// without error.
 func runCLI(path string, timeout time.Duration, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -142,66 +144,88 @@ func runCLI(path string, timeout time.Duration, args ...string) ([]byte, error) 
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = pipeWaitDelay
 	out, err := cmd.Output()
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return out, fmt.Errorf("windscribe-cli %s no respondió en %s", strings.Join(args, " "), timeout)
-	}
 	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil
+		err = nil // it finished; only its pipe outlived it
+	}
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return out, fmt.Errorf("windscribe-cli %s no respondió en %s", strings.Join(args, " "), timeout)
 	}
 	return out, err
 }
 
+// Status returns the cached status, asking the CLI again once it is older than statusTTL or while
+// a connect or disconnect is running.
 func (m *Manager) Status() Status {
-	m.mu.RLock()
-	if time.Since(m.lastFetch) < 25*time.Second && !m.isBusy {
-		st := m.lastStatus
-		m.mu.RUnlock()
+	if st, ok := m.cached(); ok {
 		return st
 	}
-	m.mu.RUnlock()
-
-	return m.Refresh()
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+	if st, ok := m.cached(); ok { // refreshed while this call waited
+		return st
+	}
+	return m.refreshLocked()
 }
 
+// Refresh asks the CLI for the status now.
 func (m *Manager) Refresh() Status {
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+	return m.refreshLocked()
+}
+
+func (m *Manager) cached() (Status, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !m.lastFetch.IsZero() && time.Since(m.lastFetch) < statusTTL && !m.isBusy {
+		return m.lastStatus, true
+	}
+	return Status{}, false
+}
+
+// cli returns the CLI path, looking for it again if it was not installed before.
+func (m *Manager) cli() string {
+	m.mu.RLock()
+	p := m.cliPath
+	m.mu.RUnlock()
+	if p != "" {
+		return p
+	}
+	if p = findWindscribeCLI(); p != "" {
+		m.mu.Lock()
+		m.cliPath = p
+		m.mu.Unlock()
+	}
+	return p
+}
+
+func (m *Manager) store(st Status) Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.cliPath == "" {
-		m.cliPath = findWindscribeCLI()
-	}
-
-	if m.cliPath == "" {
-		m.lastStatus = Status{
-			Installed: false,
-			State:     "Not Installed",
-		}
-		m.lastFetch = time.Now()
-		return m.lastStatus
-	}
-
-	out, err := m.runQuick(2*time.Second, "status")
-	if err != nil && len(out) == 0 {
-		if m.isBusy {
-			return m.lastStatus
-		}
-		m.lastStatus = Status{
-			Installed: true,
-			State:     "Error",
-			Error:     err.Error(),
-		}
-		m.lastFetch = time.Now()
-		return m.lastStatus
-	}
-
-	st, sawConnection := parseStatus(out)
-	if err != nil && !sawConnection {
-		st = Status{Installed: true, State: "Error", Error: cliError(err, out)}
-	}
-
 	m.lastStatus = st
 	m.lastFetch = time.Now()
 	return st
+}
+
+// refreshLocked runs "windscribe-cli status" and stores the result. The caller holds refreshMu.
+func (m *Manager) refreshLocked() Status {
+	cli := m.cli()
+	if cli == "" {
+		return m.store(Status{Installed: false, State: "Not Installed"})
+	}
+
+	out, err := runCLI(cli, statusTimeout, "status")
+	st, sawConnection := parseStatus(out)
+	if err != nil && !sawConnection {
+		m.mu.RLock()
+		busy, last := m.isBusy, m.lastStatus
+		m.mu.RUnlock()
+		if busy {
+			return last // keep "Connecting"/"Disconnecting" while the change is running
+		}
+		st = Status{Installed: true, State: "Error", Error: cliError(err, out)}
+	}
+	return m.store(st)
 }
 
 func (m *Manager) GetOptions() VpnOptions {
@@ -217,6 +241,7 @@ func (m *Manager) Connect(opts ...ConnectOptions) (Status, error) {
 		m.mu.Unlock()
 		return Status{Installed: false}, exec.ErrNotFound
 	}
+	cli := m.cliPath
 	m.isBusy = true
 	m.lastStatus.State = "Connecting"
 	current := m.lastStatus
@@ -250,7 +275,7 @@ func (m *Manager) Connect(opts ...ConnectOptions) (Status, error) {
 		}
 
 		// Run non-blocking connect (returns almost immediately with -n)
-		_, _ = m.runQuick(10*time.Second, args...)
+		_, _ = runCLI(cli, 10*time.Second, args...)
 	}()
 
 	return current, nil
@@ -262,6 +287,7 @@ func (m *Manager) Disconnect() (Status, error) {
 		m.mu.Unlock()
 		return Status{Installed: false}, exec.ErrNotFound
 	}
+	cli := m.cliPath
 	m.isBusy = true
 	m.lastStatus.State = "Disconnecting"
 	current := m.lastStatus
@@ -275,7 +301,7 @@ func (m *Manager) Disconnect() (Status, error) {
 			m.Refresh()
 		}()
 
-		_, _ = m.runQuick(10*time.Second, "disconnect")
+		_, _ = runCLI(cli, 10*time.Second, "disconnect")
 	}()
 
 	return current, nil
