@@ -80,7 +80,8 @@ function buildCmdPaletteItems() {
     }
     cmdPaletteItems.push(
         { cat: 'Workspaces', title: 'Ver Todos los Workspaces', desc: 'Mostrar todas las tareas', icon: '🌐', shortcut: '', action: () => { setWorkspaceFilter('all'); closeCommandPalette(); } },
-        { cat: 'Workspaces', title: 'Gestionar Workspaces y Proyectos', desc: 'Añadir o configurar proyectos en Orbit', icon: '⚙️', shortcut: '', action: () => { closeCommandPalette(); openWorkspacesModal(); } }
+        { cat: 'Workspaces', title: 'Gestionar Workspaces', desc: 'Añadir o configurar los repositorios registrados en Orbit', icon: '⚙️', shortcut: '', action: () => { closeCommandPalette(); openWorkspacesModal(); } },
+        { cat: 'Proyectos', title: 'Abrir proyectos', desc: 'Fases, dependencias y tareas listas para empezar', icon: '🗂️', shortcut: '', action: () => { closeCommandPalette(); openProjectsPanel(); } }
     );
 
     // 4. Terminal & Shell actions
@@ -107,6 +108,7 @@ function buildCmdPaletteItems() {
         { cat: 'Sistema', title: 'Copiar URL LAN', desc: 'Copiar dirección http://<ip>:<puerto> para acceso local', icon: '🌐', shortcut: '', action: () => { closeCommandPalette(); copyLanUrl(); } },
         { cat: 'Sistema', title: 'Servicio en Segundo Plano (Orbit Daemon)', desc: 'Configurar autoarranque silencioso con el sistema operativo', icon: '⚙️', shortcut: '', action: () => { closeCommandPalette(); openServiceModal(); } },
         { cat: 'Plugins', title: 'Gestionar Plugins y Extensiones', desc: 'Activar o configurar Whisper Transcriber, etc.', icon: '🧩', shortcut: '', action: () => { closeCommandPalette(); openPluginsModal(); } },
+        { cat: 'Plugins', title: 'Revisar PRs de GitHub', desc: 'Consultar ahora las PRs de la rama de cada bubble (plugin PRs de GitHub)', icon: '🔀', shortcut: '', action: () => { closeCommandPalette(); triggerGitHubPRsRefresh(); } },
         { cat: 'Plugins', title: 'Transcribir Video o Audio (Groq Whisper)', desc: 'Extraer audio de videos y transcribir con Groq LPU', icon: '🎙️', shortcut: '', action: () => { closeCommandPalette(); openTranscribeModal(); } },
         { cat: 'Seguridad', title: 'Seguridad, Token & PIN', desc: 'Gestionar token de acceso y PIN de confirmación', icon: '🔐', shortcut: '', action: () => { closeCommandPalette(); openSecurityModal(); } },
         { cat: 'Seguridad', title: 'Bloquear Pantalla del Cockpit', desc: 'Proteger pantalla activa hasta ingresar el PIN', icon: '🔒', shortcut: 'Alt+L', action: () => { closeCommandPalette(); lockCockpit(); } },

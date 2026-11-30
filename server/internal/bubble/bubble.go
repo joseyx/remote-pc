@@ -73,6 +73,7 @@ type CreateBubbleRequest struct {
 	TaskID          string        `json:"taskId"`                // e.g. "TAR-1120" (Aditum), "dialogos-mx" (Brif), or "feature-login"
 	Name            string        `json:"name"`                  // optional human name
 	BaseBranch      string        `json:"baseBranch"`            // e.g. "development", "main"
+	BranchPrefix    string        `json:"branchPrefix,omitempty"` // "feature" | "hotfix" | "" (workspace default); see prefixedTaskID
 	CloneBranch     string        `json:"cloneBranch,omitempty"` // If set, checkout/clone this existing branch directly
 	UseSlim         bool          `json:"useSlim"`               // For Aditum: seed aditum_slim (true by default)
 	SeedSchema      string        `json:"seedSchema,omitempty"`  // Custom seed schema if any
@@ -81,7 +82,7 @@ type CreateBubbleRequest struct {
 	IsWorktree      bool          `json:"isWorktree"`            // true if isolated worktree, false if in-place branch
 	Port            int           `json:"port,omitempty"`        // Custom port override
 	Priority        string        `json:"priority,omitempty"`    // e.g. "P0", "P1", "P2", "P3"
-	TaskStatus      string        `json:"taskStatus,omitempty"`  // e.g. "in_progress", "pending", "queued", "review", "done"
+	TaskStatus      string        `json:"taskStatus,omitempty"`  // e.g. "in_progress", "pending", "queued", "review", "pr_open", "done"
 	TaskDescription string        `json:"taskDescription,omitempty"`
 	Requirements    []string      `json:"requirements,omitempty"`
 	SpawnSession    bool          `json:"spawnSession,omitempty"`

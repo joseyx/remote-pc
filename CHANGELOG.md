@@ -3,6 +3,48 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.11.0] - 2026-11-30
+
+### ✨ Nuevas Funcionalidades (Features)
+- **Proyectos con fases, dependencias y tareas listas para empezar** (#78, #77): nuevo nivel Workspace → Proyecto → Fases → Tareas → bubble.
+  - El tracker del equipo sigue siendo la fuente de verdad. Orbit agrega dependencias, esperas con motivo y fecha, qué tareas están listas y el enlace con su bubble.
+  - Botón `🗂️ Proyectos` con el número de tareas listas. Abre un panel con:
+    - progreso general y por fase, «Listas para empezar», fases plegables y tareas externas;
+    - edición rápida del estado y las esperas;
+    - chip de la bubble (●DEV si corre) o «▶ Crear bubble», que confirma la rama antes de crearla.
+  - Cada tarea se enlaza sola con su bubble por el ID del ticket como palabra completa en la rama. Sin ID, se usa la clave como segmento completo.
+  - Ramas desde la fase: `hotfix/` o `feature/` (en Brif, `fix/` y `feat/`) y su rama base. Una fase hotfix exige rama base. Nuevo campo opcional `branchPrefix` al crear bubbles.
+  - Validación del proyecto:
+    - no está lista una tarea con dependencias desconocidas o que ya tiene bubble;
+    - se rechazan los ciclos de dependencias;
+    - `save_project` solo reemplaza un proyecto con `id` explícito.
+  - API `/api/projects`, datos en `data/projects.json` y aviso en vivo `projects`.
+  - MCP: `list_projects`, `get_project`, `save_project`, `sync_project_tasks`, `update_project_task` y `start_project_task`. Un agente hace de puente con el tracker.
+- **Proyectos en la barra lateral y barra redimensionable** (#78):
+  - Chip del proyecto (color, nombre corto y fase) en cada bubble enlazada.
+  - Botón «🗂️ Agrupar por proyecto», con secciones plegables, combinable con el orden A-Z, Prioridad, Estado o Manual.
+  - `color` y `shortName` opcionales por proyecto.
+  - Separación entre tarjetas.
+  - La barra lateral se redimensiona arrastrando su borde (240–640 px). Por debajo de 160 px se oculta, y el botón del encabezado la reabre al ancho anterior.
+  - El botón de repositorios pasa a llamarse `⚙️ Workspaces`.
+- **Estado «🔀 PR abierta»** (#80, #79): entre «Pendiente de entrega» y «Finalizada», para las bubbles cuyo PR espera revisión.
+  - Los estados se validan en un solo lugar: un estado mal escrito devuelve error en vez de guardarse como «Sin estado».
+  - El selector de estado mide su alto real y ya no se sale de la pantalla.
+- **PRs de GitHub en las bubbles** (#82, #81): nuevo plugin `github_prs`, apagado por defecto. Usa la sesión de `gh auth login` y no guarda tokens.
+  - Badge «🔀 #N» en la tarjeta y el encabezado, con color por estado y enlace al PR.
+  - Una consulta GraphQL por repositorio cada 10 min (mínimo 5). Omite las ramas base y de larga vida.
+  - Opción «Mover el estado de la bubble según sus PRs»:
+    - con un PR abierto pasa a «PR abierta»;
+    - desde «PR abierta» pasa a «Finalizada» cuando no queda ninguno abierto y al menos uno está mergeado;
+    - nunca retrocede y respeta los cambios manuales.
+  - `GET /api/github/prs`, `POST /api/github/prs/refresh`, aviso `github`, entrada en la paleta y tool MCP `get_bubble_prs`.
+
+### 🐛 Correcciones (Bug Fixes)
+- **Bubble equivocada al detectarla por carpeta** (#76, #75): los handoffs y el contexto guardados desde un worktree hermano (`/work/app-feature-x`) quedaban en la bubble raíz (`/work/app`). Ahora gana la bubble que contiene la carpeta, la más específica. `start_project_server` compara rutas con la misma regla.
+- **«▶ Retomar» y «🌙 Handoff» no seleccionaban la bubble** (#76): el calendario pasaba el objeto en vez del id.
+
+---
+
 ## [1.10.0] - 2026-11-27
 
 ### ✨ Nuevas Funcionalidades (Features)

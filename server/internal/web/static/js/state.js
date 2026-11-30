@@ -13,6 +13,21 @@ let activeBubbleSession = null;
 
 // Bubble Sorting & Priority State
 let bubbleSortMode = localStorage.getItem('remotepc_bubble_sort_mode') || 'alpha';
+
+// "Agrupar por proyecto" is a toggle of its own that combines with any sort mode. An earlier build
+// stored it as the sort mode "project": that becomes A-Z + grouped.
+const GROUP_BY_PROJECT_KEY = 'orbit.sidebar.groupByProject';
+let groupBubblesByProject = false;
+try { groupBubblesByProject = localStorage.getItem(GROUP_BY_PROJECT_KEY) === '1'; } catch (e) { /* default off */ }
+if (bubbleSortMode === 'project') {
+    bubbleSortMode = 'alpha';
+    groupBubblesByProject = true;
+    try {
+        localStorage.setItem('remotepc_bubble_sort_mode', 'alpha');
+        localStorage.setItem(GROUP_BY_PROJECT_KEY, '1');
+    } catch (e) { /* applied for this page */ }
+}
+
 let priorityPickerBubbleId = null;
 let draggedBubbleId = null;
 
@@ -36,7 +51,8 @@ const TASK_STATUS_CONFIG = {
     'pending':     { label: 'Pendiente',            shortLabel: 'Pendiente',   icon: '⏳', weight: 2, class: 'pending' },
     'queued':      { label: 'En cola',              shortLabel: 'En cola',     icon: '📥', weight: 3, class: 'queued' },
     'review':      { label: 'Pendiente de entrega', shortLabel: 'Por entregar', icon: '🚀', weight: 4, class: 'review' },
-    'done':        { label: 'Finalizada',           shortLabel: 'Finalizada',  icon: '✅', weight: 5, class: 'done' },
+    'pr_open':     { label: 'PR abierta',           shortLabel: 'PR abierta',  icon: '🔀', weight: 5, class: 'pr_open' },
+    'done':        { label: 'Finalizada',           shortLabel: 'Finalizada',  icon: '✅', weight: 6, class: 'done' },
     '':            { label: 'Sin estado',           shortLabel: 'Estado',      icon: '⚪', weight: 99, class: 'none' }
 };
 

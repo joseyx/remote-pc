@@ -122,6 +122,39 @@ var defaultRegistry = []PluginInfo{
 			},
 		},
 	},
+	{
+		ID:   "github_prs",
+		Name: "PRs de GitHub",
+		Description: "Busca con GitHub CLI (gh) las PRs de la rama de cada bubble cuyo repo esté en github.com y las muestra en su tarjeta (🔀 #78). " +
+			"Puede mover el estado de la bubble: 🔀 PR abierta al abrir una PR, y de ahí a ✅ Finalizada cuando sus PRs se mergean. " +
+			"Usa la sesión de «gh auth login»: no guarda ningún token. Expone get_bubble_prs a Claude Code.",
+		Icon:            "🔀",
+		Category:        "Productividad",
+		Version:         "1.0.0",
+		Author:          "Orbit Core",
+		Enabled:         false,
+		RequiresRestart: false,
+		Config: map[string]any{
+			"interval_minutes": 10,
+			"auto_status":      true,
+		},
+		ConfigSchema: []ConfigField{
+			{
+				Key:     "interval_minutes",
+				Label:   "Revisar cada (minutos)",
+				Type:    "number",
+				Default: 10,
+				Help:    "Mínimo 5. Cada revisión hace una consulta a GitHub por repositorio. Requiere gh instalado y con sesión (gh auth login).",
+			},
+			{
+				Key:     "auto_status",
+				Label:   "Mover el estado de la bubble según sus PRs",
+				Type:    "checkbox",
+				Default: true,
+				Help:    "🔀 PR abierta cuando tiene una PR abierta, y de 🔀 PR abierta a ✅ Finalizada cuando no le queda ninguna abierta y al menos una está mergeada (las cerradas sin mergear se ignoran). Una bubble en curso, pendiente, en cola o por entregar nunca se finaliza sola. Nunca retrocede, no toca una bubble finalizada y, si cambias el estado a mano, lo respeta hasta que cambien sus PRs.",
+			},
+		},
+	},
 }
 
 // Global default manager instance for MCP server access

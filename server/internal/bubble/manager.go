@@ -592,6 +592,26 @@ func (m *Manager) ListBubbles() []*Bubble {
 	return res
 }
 
+// SnapshotBubbles returns value copies of the bubbles taken under the lock, so a background
+// reader (e.g. the GitHub PR poller) never races with UpdateBubbleMetadata. Unlike ListBubbles it
+// is unsorted; Metadata is cloned too.
+func (m *Manager) SnapshotBubbles() []Bubble {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	res := make([]Bubble, 0, len(m.bubbles))
+	for _, b := range m.bubbles {
+		cp := *b
+		if b.Metadata != nil {
+			cp.Metadata = make(map[string]string, len(b.Metadata))
+			for k, v := range b.Metadata {
+				cp.Metadata[k] = v
+			}
+		}
+		res = append(res, cp)
+	}
+	return res
+}
+
 // SetOnChange registers the callback notified after bubbles or workspaces change.
 func (m *Manager) SetOnChange(fn func()) {
 	m.onChange.Store(&fn)
@@ -667,6 +687,13 @@ func (m *Manager) applyMetadata(b *Bubble) {
 }
 
 func (m *Manager) UpdateBubbleMetadata(id string, priority *string, customRank *int, taskStatus *string) error {
+	if taskStatus != nil {
+		normalized, err := NormalizeTaskStatus(*taskStatus)
+		if err != nil {
+			return err
+		}
+		taskStatus = &normalized
+	}
 	defer m.notifyChange() // deferred first, so it runs after the unlock
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -945,6 +972,11 @@ func (m *Manager) registerDiscoveredWorktree(wsType WorkspaceType, repoPath, wtP
 }
 
 func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
+	status, err := NormalizeTaskStatus(req.TaskStatus)
+	if err != nil {
+		return nil, err
+	}
+	req.TaskStatus = status
 	defer m.notifyChange() // deferred first, so it runs after the unlock
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -954,10 +986,15 @@ func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
 		bashPath = "bash.exe"
 	}
 
+	req.BranchPrefix = strings.ToLower(strings.TrimSpace(req.BranchPrefix))
+	if err := checkBranchPrefix(req.BranchPrefix); err != nil {
+		return nil, err
+	}
+
 	switch req.Workspace {
 	case WorkspaceAditum:
 		startScript := `/c/Users/Jose/bin/start-worktree.sh`
-		target := req.TaskID
+		target := prefixedTaskID(WorkspaceAditum, req.TaskID, req.BranchPrefix)
 		if req.CloneBranch != "" {
 			target = strings.TrimPrefix(req.CloneBranch, "origin/")
 		}
@@ -1082,7 +1119,7 @@ func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
 		}
 		baseBranch = strings.TrimPrefix(baseBranch, "origin/")
 
-		branchName := req.TaskID
+		branchName := prefixedTaskID(WorkspaceBrif, req.TaskID, req.BranchPrefix)
 		if req.CloneBranch != "" {
 			branchName = strings.TrimPrefix(req.CloneBranch, "origin/")
 		} else if !strings.HasPrefix(branchName, "feat/") && !strings.HasPrefix(branchName, "fix/") {
@@ -1158,7 +1195,7 @@ func (m *Manager) CreateBubble(req CreateBubbleRequest) (*Bubble, error) {
 		}
 		baseBranch = strings.TrimPrefix(baseBranch, "origin/")
 
-		branchName := req.TaskID
+		branchName := prefixedTaskID(ws.Type, req.TaskID, req.BranchPrefix)
 		if req.CloneBranch != "" {
 			branchName = strings.TrimPrefix(req.CloneBranch, "origin/")
 		}
