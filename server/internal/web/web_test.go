@@ -83,6 +83,10 @@ func TestPROpenStatusIsWired(t *testing.T) {
 // refreshed on the "github" hint and offered in the palette. Its text comes from GitHub, so the
 // file never uses innerHTML.
 func TestGitHubPRBadgeIsWired(t *testing.T) {
+	// Check the embedded assets, not an installed override (ORBIT_STATIC_DIR or
+	// %LOCALAPPDATA%\Orbit\static).
+	t.Setenv("ORBIT_STATIC_DIR", "")
+	t.Setenv("LOCALAPPDATA", "")
 	get := func(path string) string {
 		req := httptest.NewRequest("GET", path, nil)
 		rec := httptest.NewRecorder()
