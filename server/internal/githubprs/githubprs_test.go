@@ -783,3 +783,58 @@ type runnerFunc func(ctx context.Context, args []string) ([]byte, []byte, error)
 func (f runnerFunc) Run(ctx context.Context, args []string) ([]byte, []byte, error) {
 	return f(ctx, args)
 }
+
+func TestStoreKeepsStateInMemoryWhenTheWriteFails(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := OpenStore(filepath.Join(blocker, "github_prs.json")) // its parent is a file: every write fails
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	err := s.replace(storeState{LastPollAt: at, AutoApplied: map[string]string{"b": "pr_open:#1"}})
+	if err == nil {
+		t.Fatal("the write should fail")
+	}
+	if !s.LastPollAt().Equal(at) || s.snapshot().AutoApplied["b"] != "pr_open:#1" {
+		t.Fatal("a failed write must not lose the in-memory state")
+	}
+}
+
+func TestPollerSurvivesAFailingDisk(t *testing.T) {
+	f := newFixture(t)
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.p.opts.Store = OpenStore(filepath.Join(blocker, "github_prs.json"))
+	f.store = f.p.opts.Store
+	f.gh.set("acme/widgets", "feature/a", PR{Number: 78, State: StateOpen})
+
+	if _, err := f.p.Poll(context.Background()); err != nil {
+		t.Fatalf("a disk error must not fail the poll: %v", err)
+	}
+	if f.bubbles.status("app-feat") != StatusPROpen {
+		t.Fatalf("status = %q", f.bubbles.status("app-feat"))
+	}
+
+	// The user moves it back; with the disk still failing the memory of the change survives.
+	f.bubbles.setStatus("app-feat", "in_progress")
+	if _, err := f.p.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.bubbles.status("app-feat"); got != "in_progress" {
+		t.Fatalf("manual status overwritten after a failed write: %q", got)
+	}
+	if n := f.logCount("no se pudo guardar"); n != 1 {
+		t.Errorf("disk error logged %d times, want once", n)
+	}
+
+	// LastPollAt stayed in memory, so the loop does not poll again before the interval.
+	calls := f.gh.callCount()
+	f.p.pollIfDue()
+	if f.gh.callCount() != calls {
+		t.Error("pollIfDue polled again right away after a failed write")
+	}
+}

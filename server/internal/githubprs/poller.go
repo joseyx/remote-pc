@@ -98,6 +98,7 @@ type Poller struct {
 	stopped      bool
 	lastCall     time.Time
 	backoffUntil time.Time
+	lastSaveErr  string // the last store write error logged, so a failing disk is logged once
 
 	runs     sync.WaitGroup
 	loopDone chan struct{}
@@ -346,12 +347,9 @@ func (p *Poller) poll(ctx context.Context) (PollResult, error) {
 	}
 
 	changed := prev.LastError != next.LastError || !sameBubbles(prev.Bubbles, next.Bubbles)
-	if err := p.opts.Store.replace(next); err != nil {
-		p.opts.Logf("[github] no se pudo guardar el estado: %v", err)
-		if fatal == nil {
-			fatal = err
-		}
-	}
+	// replace keeps the new state in memory even when the disk write fails, so LastPollAt and
+	// AutoApplied still pace the polls and protect manual statuses until the disk recovers.
+	p.logSaveError(p.opts.Store.replace(next))
 	p.logErrorChange(prev.LastError, next.LastError)
 	if changed || len(res.StatusChanges) > 0 {
 		p.opts.Notify()
@@ -406,6 +404,24 @@ func (p *Poller) applyStatuses(cfg Config, fresh map[string]BubblePRs, applied m
 		res.StatusChanges = append(res.StatusChanges, StatusChange{BubbleID: id, Name: b.name, From: b.status, To: target, Reason: key})
 	}
 	return existing
+}
+
+// logSaveError logs a store write error once per distinct error, and when writes recover.
+func (p *Poller) logSaveError(err error) {
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	p.mu.Lock()
+	before := p.lastSaveErr
+	p.lastSaveErr = msg
+	p.mu.Unlock()
+	switch {
+	case msg != "" && msg != before:
+		p.opts.Logf("[github] no se pudo guardar el estado en disco (sigue en memoria): %v", err)
+	case msg == "" && before != "":
+		p.opts.Logf("[github] el estado se vuelve a guardar en disco")
+	}
 }
 
 // logErrorChange logs an error once, when it first appears or changes, and when it clears.

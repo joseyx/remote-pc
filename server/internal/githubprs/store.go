@@ -148,20 +148,19 @@ func (s *Store) snapshot() storeState {
 	return cp
 }
 
-// replace makes st the current state and writes it to disk atomically.
+// replace makes st the current state and writes it to disk atomically. The in-memory state is
+// updated even when the write fails (the error is returned): losing LastPollAt or AutoApplied
+// would make the poller run every minute and re-apply statuses the user changed by hand.
 func (s *Store) replace(st storeState) error {
 	st = normalize(st)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.st = st
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := writeFileAtomic(s.path, data); err != nil {
-		return err
-	}
-	s.st = st
-	return nil
+	return writeFileAtomic(s.path, data)
 }
 
 func writeFileAtomic(path string, data []byte) error {
