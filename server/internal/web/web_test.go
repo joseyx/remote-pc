@@ -70,6 +70,34 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+// The "PR abierta" status must be wired in the status config, its badge style
+// and both pickers (the bubble card menu and the new-bubble wizard).
+func TestPROpenStatusIsWired(t *testing.T) {
+	isolateStaticOverrides(t)
+	get := func(path string) string {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected status 200 for %s, got %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	checks := map[string][]string{
+		"/js/state.js":     {"'pr_open':", "class: 'pr_open'"},
+		"/css/bubbles.css": {".badge-task-status.pr_open"},
+		"/":                {"selectTaskStatus('pr_open')", `<option value="pr_open">`},
+	}
+	for path, wants := range checks {
+		body := get(path)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s should contain %q", path, want)
+			}
+		}
+	}
+}
+
 // selectBubble(id) expects a bubble id. Passing the bubble object made
 // "▶ Retomar" (standup) and "🌙 Handoff" (end of day) silently do nothing.
 func TestCalendarSelectsBubblesByID(t *testing.T) {

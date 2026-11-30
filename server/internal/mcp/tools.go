@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"orbit/internal/bubble"
 	"orbit/internal/calendar"
 	"orbit/internal/plugin"
 )
@@ -264,8 +265,8 @@ var Tools = []Tool{
 				},
 				"task_status": map[string]interface{}{
 					"type":        "string",
-					"enum":        []string{"in_progress", "pending", "queued", "review", "done"},
-					"description": "Estado inicial de la tarea: 'in_progress' (⚡ En curso), 'pending' (⏳ Pendiente), 'queued' (📥 En cola), 'review' (🚀 Pendiente de entrega/PR), 'done' (✅ Finalizada). Por defecto 'in_progress'.",
+					"enum":        []string{"in_progress", "pending", "queued", "review", "pr_open", "done"},
+					"description": "Estado inicial de la tarea: 'in_progress' (⚡ En curso), 'pending' (⏳ Pendiente), 'queued' (📥 En cola), 'review' (🚀 Pendiente de entrega), 'pr_open' (🔀 PR abierta, esperando que se acepte), 'done' (✅ Finalizada). Por defecto 'in_progress'.",
 				},
 				"task_description": map[string]interface{}{
 					"type":        "string",
@@ -305,8 +306,8 @@ var Tools = []Tool{
 	},
 	{
 		Name: "update_workspace_bubble",
-		Description: "Actualiza el estado de ciclo de vida (in_progress, pending, queued, review, done) o la prioridad (P0, P1, P2, P3) de una tarea / bubble en Remote PC. " +
-			"Permite a los agentes de IA marcar tareas como completadas (done), en revisión (review), en curso (in_progress) o cambiar su prioridad Notion. " +
+		Description: "Actualiza el estado de ciclo de vida (in_progress, pending, queued, review, pr_open, done) o la prioridad (P0, P1, P2, P3) de una tarea / bubble en Remote PC. " +
+			"Permite a los agentes de IA marcar tareas como completadas (done), pendientes de entrega (review), con PR abierta esperando que se acepte (pr_open: úsalo al abrir el PR), en curso (in_progress) o cambiar su prioridad Notion. " +
 			"Si se omite 'bubble_id', se auto-detecta según el directorio de trabajo actual.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -317,8 +318,8 @@ var Tools = []Tool{
 				},
 				"task_status": map[string]interface{}{
 					"type":        "string",
-					"enum":        []string{"in_progress", "pending", "queued", "review", "done", "none"},
-					"description": "Nuevo estado de la tarea: 'in_progress' (⚡ En curso), 'pending' (⏳ Pendiente), 'queued' (📥 En cola), 'review' (🚀 Pendiente de entrega/revisión), 'done' (✅ Finalizada), o 'none' (⚪ Sin estado).",
+					"enum":        []string{"in_progress", "pending", "queued", "review", "pr_open", "done", "none"},
+					"description": "Nuevo estado de la tarea: 'in_progress' (⚡ En curso), 'pending' (⏳ Pendiente), 'queued' (📥 En cola), 'review' (🚀 Pendiente de entrega), 'pr_open' (🔀 PR abierta, esperando que se acepte), 'done' (✅ Finalizada), o 'none' (⚪ Sin estado).",
 				},
 				"priority": map[string]interface{}{
 					"type":        "string",
@@ -1206,8 +1207,11 @@ func handleCreateWorkspaceBubble(args map[string]interface{}) (string, error) {
 		sessionRole = strings.ToLower(strings.TrimSpace(sr))
 	}
 
-	taskStatus, _ := args["task_status"].(string)
-	taskStatus = strings.ToLower(strings.TrimSpace(taskStatus))
+	rawStatus, _ := args["task_status"].(string)
+	taskStatus, err := bubble.NormalizeTaskStatus(rawStatus)
+	if err != nil {
+		return err.Error(), nil
+	}
 	if taskStatus == "" {
 		taskStatus = "in_progress"
 	}
@@ -1325,9 +1329,9 @@ func handleUpdateWorkspaceBubble(args map[string]interface{}) (string, error) {
 	var changes []string
 
 	if ts, ok := args["task_status"].(string); ok && ts != "" {
-		normTs := strings.ToLower(strings.TrimSpace(ts))
-		if normTs == "none" {
-			normTs = ""
+		normTs, err := bubble.NormalizeTaskStatus(ts)
+		if err != nil {
+			return err.Error(), nil
 		}
 		patchBody["taskStatus"] = normTs
 		statusIcon := "⚪ Sin estado"
@@ -1340,6 +1344,8 @@ func handleUpdateWorkspaceBubble(args map[string]interface{}) (string, error) {
 			statusIcon = "📥 En cola"
 		case "review":
 			statusIcon = "🚀 Pendiente de entrega"
+		case "pr_open":
+			statusIcon = "🔀 PR abierta"
 		case "done":
 			statusIcon = "✅ Finalizada"
 		default:

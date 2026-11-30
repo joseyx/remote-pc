@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -1194,7 +1195,11 @@ func (s *Server) handleUpdateBubbleMetadata(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := s.bubbleMgr.UpdateBubbleMetadata(id, req.Priority, req.CustomRank, req.TaskStatus); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		code := http.StatusInternalServerError
+		if errors.Is(err, bubble.ErrInvalidTaskStatus) {
+			code = http.StatusBadRequest
+		}
+		http.Error(w, err.Error(), code)
 		return
 	}
 	b, ok := s.bubbleMgr.GetBubble(id)
