@@ -93,7 +93,11 @@ func TestTaskDocAPI(t *testing.T) {
 		t.Fatalf("append notes = %d %v", code, out)
 	}
 	hash := taskDocField(t, out, "hash").(string)
-	code, out = projectsCall(t, h, "POST", base+"/checkboxes/1", `{"checked":true,"baseHash":"`+hash+`"}`)
+	// The page sends the text it shows next to the box: another box's text is a conflict.
+	if code, out := projectsCall(t, h, "POST", base+"/checkboxes/1", `{"checked":true,"text":"Primer criterio"}`); code != http.StatusConflict || out["doc"] == nil {
+		t.Fatalf("mismatched text = %d %v", code, out)
+	}
+	code, out = projectsCall(t, h, "POST", base+"/checkboxes/1", `{"checked":true,"text":"Segundo criterio","baseHash":"`+hash+`"}`)
 	if code != http.StatusOK || !strings.Contains(taskDocField(t, out, "content").(string), "- [ ] Primer criterio\n- [x] Segundo criterio") {
 		t.Fatalf("toggle = %d %v", code, out)
 	}

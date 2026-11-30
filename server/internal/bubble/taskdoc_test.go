@@ -133,3 +133,17 @@ func TestEditTaskDocErrorsWriteNothing(t *testing.T) {
 		t.Errorf("TASK.md must not exist after failed edits (stat err %v)", statErr)
 	}
 }
+
+// A bubble without a folder must not read or write a TASK.md relative to Orbit's own directory.
+func TestTaskDocOfABubbleWithoutFolder(t *testing.T) {
+	m, _ := newTaskDocManager(t)
+	m.mu.Lock()
+	m.bubbles["demo-sin-carpeta"] = &Bubble{ID: "demo-sin-carpeta", Name: "X", Workspace: "demo"}
+	m.mu.Unlock()
+	if _, err := m.ReadTaskDoc("demo-sin-carpeta"); !errors.Is(err, ErrBubbleNoFolder) {
+		t.Errorf("ReadTaskDoc err = %v", err)
+	}
+	if _, err := m.EditTaskDoc("demo-sin-carpeta", "", func(c string) (string, error) { return c, nil }); !errors.Is(err, ErrBubbleNoFolder) {
+		t.Errorf("EditTaskDoc err = %v", err)
+	}
+}

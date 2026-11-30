@@ -105,6 +105,7 @@ func (s *Server) handleToggleTaskDocCheckbox(w http.ResponseWriter, r *http.Requ
 	var req struct {
 		Checked  *bool  `json:"checked"`
 		BaseHash string `json:"baseHash"`
+		Text     string `json:"text"` // what the page shows next to the box; must match the file's
 	}
 	if !decodeTaskDocRequest(w, r, &req) {
 		return
@@ -114,7 +115,7 @@ func (s *Server) handleToggleTaskDocCheckbox(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.saveTaskDoc(w, r.PathValue("id"), req.BaseHash, func(cur string) (string, error) {
-		return taskdoc.ToggleCheckbox(cur, index, *req.Checked)
+		return taskdoc.ToggleCheckboxText(cur, index, *req.Checked, req.Text)
 	})
 }
 
@@ -141,10 +142,10 @@ func writeTaskDocError(w http.ResponseWriter, doc bubble.TaskDoc, err error) {
 	switch {
 	case errors.Is(err, bubble.ErrBubbleNotFound):
 		writeJSONStatus(w, http.StatusNotFound, map[string]any{"error": err.Error()})
-	case errors.Is(err, bubble.ErrTaskDocConflict):
+	case errors.Is(err, bubble.ErrTaskDocConflict), errors.Is(err, taskdoc.ErrCheckboxMismatch):
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": err.Error(), "doc": doc})
 	case errors.Is(err, taskdoc.ErrUnknownSection), errors.Is(err, taskdoc.ErrCheckboxNotFound),
-		errors.Is(err, taskdoc.ErrTooLarge):
+		errors.Is(err, taskdoc.ErrTooLarge), errors.Is(err, bubble.ErrBubbleNoFolder):
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 	default:
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})

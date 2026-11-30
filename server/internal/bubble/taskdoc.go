@@ -16,6 +16,7 @@ const TaskDocFile = "TASK.md"
 
 var (
 	ErrBubbleNotFound  = errors.New("bubble no encontrada")
+	ErrBubbleNoFolder  = errors.New("la bubble no tiene carpeta: no puede tener TASK.md")
 	ErrTaskDocConflict = errors.New("TASK.md cambió desde que lo abriste: recárgalo antes de guardar")
 )
 
@@ -47,6 +48,9 @@ func (m *Manager) ReadTaskDoc(id string) (TaskDoc, error) {
 	b, ok := m.bubbleCopy(id)
 	if !ok {
 		return TaskDoc{}, ErrBubbleNotFound
+	}
+	if b.Path == "" {
+		return TaskDoc{BubbleID: b.ID}, ErrBubbleNoFolder // never read Orbit's own working directory
 	}
 	return readTaskDoc(&b)
 }
@@ -82,7 +86,7 @@ func (m *Manager) EditTaskDoc(id, baseHash string, edit func(current string) (st
 		return TaskDoc{}, ErrBubbleNotFound
 	}
 	if b.Path == "" {
-		return TaskDoc{}, errors.New("la bubble no tiene carpeta")
+		return TaskDoc{BubbleID: b.ID}, ErrBubbleNoFolder
 	}
 
 	m.taskDocMu.Lock()

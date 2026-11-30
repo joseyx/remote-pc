@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -371,6 +372,18 @@ func TestTaskDocTabIsWired(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s should contain %q", path, want)
 			}
+		}
+	}
+	// Ids reach handlers through data-* attributes: an HTML-escaped value inside inline JavaScript
+	// is decoded back before the handler runs.
+	taskJS := get("/js/taskdoc.js")
+	if regexp.MustCompile(`on\w+="[^"]*\$\{`).MatchString(taskJS) {
+		t.Error("taskdoc.js must not interpolate values into inline event handlers")
+	}
+	for _, want := range []string{`data-project="${escapeHtml(link.projectId)}"`, "openProjectAtTask(projectLink.dataset.project, projectLink.dataset.task)",
+		"baseHash: taskDocState.editBaseHash", "baseHash: taskDocState.notesBaseHash", "taskDocBoxText(input.closest('li'))"} {
+		if !strings.Contains(taskJS, want) {
+			t.Errorf("taskdoc.js should contain %q", want)
 		}
 	}
 	index := get("/")

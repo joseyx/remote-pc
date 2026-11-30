@@ -2,23 +2,34 @@
 // "📋 Tarea" tab: the task sheet of the open bubble (its TASK.md)
 // ==========================================
 // The file lives in the worktree (excluded from Git), so the agent working in the bubble reads the
-// same text. GET /api/bubbles/{id}/task returns it with a hash; every save sends that hash back and
-// the server answers 409 if the file changed meanwhile (the agent or another window saved). The
-// "taskdoc" hint and returning to the tab reload it. Markdown is rendered with raw HTML escaped and
-// only http(s)/mailto links, because the text can come from an external tracker.
+// same text. GET /api/bubbles/{id}/task returns it with a hash. An edit (the full-file editor or the
+// notes) remembers the hash of the version it started from and sends it back when saving, so the
+// server answers 409 if the file changed meanwhile (the agent or another window saved), even if the
+// page reloaded the sheet in between. The "taskdoc" hint and returning to the tab reload it.
+// Markdown is rendered with raw HTML escaped and only http(s)/mailto links, because the text can
+// come from an external tracker; ids are passed to handlers through data-* attributes, never inside
+// inline JavaScript.
 
-let taskDocState = {
-    bubbleId: '',
-    doc: null,          // {content, hash, exists, checkboxes, checked, updatedAt, path}
-    lastHandoff: null,
-    editing: false,
-    notesDirty: false,
-    loading: false,
-    seq: 0,
-};
+function taskDocEmptyState(bubbleId, seq) {
+    return {
+        bubbleId,
+        doc: null,          // {content, hash, exists, checkboxes, checked, updatedAt, path}
+        lastHandoff: null,
+        error: '',
+        editing: false,
+        editBaseHash: '',   // version the full-file editor started from
+        notesDirty: false,
+        notesDraft: '',
+        notesBaseHash: '',  // version the notes draft started from
+        seq,
+    };
+}
+
+let taskDocState = taskDocEmptyState('', 0);
 
 const TASKDOC_NOTES_ALIASES = ['notas de trabajo', 'notas', 'notes'];
-const TASKDOC_NOTION_RE = /https?:\/\/[^\s<>()\]]*notion\.(?:so|site|com)\/[^\s<>()\]]*/i;
+// "Ticket: <url>", "Notion: <url>" or "- **Ticket:** <url>": where Orbit and the agent put the ticket.
+const TASKDOC_TICKET_LINE_RE = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:ticket|notion)(?:\*\*)?\s*:\s*(?:\*\*)?\s*<?(https?:\/\/[^\s<>)]+)/im;
 
 function taskDocAuthHeaders(json) {
     const token = serverInfo ? serverInfo.authToken : '';
@@ -82,30 +93,36 @@ async function loadTaskDoc(opts = {}) {
     if (!currentBubble) return;
     const id = currentBubble.id;
     if (taskDocState.bubbleId !== id) {
-        taskDocState = { bubbleId: id, doc: null, lastHandoff: null, editing: false, notesDirty: false, loading: false, seq: taskDocState.seq };
+        taskDocState = taskDocEmptyState(id, taskDocState.seq);
         renderTaskDoc();
     }
-    // Do not pull the text from under an open editor; the save detects the conflict instead.
-    if (opts.fromEvent && (taskDocState.editing || taskDocState.notesDirty)) return;
+    // Never pull the text from under the open editor; the save detects a conflict instead. A hint
+    // does not reload over a notes draft either (an explicit reload keeps the draft on screen).
+    if (taskDocState.editing) return;
+    if (opts.fromEvent && taskDocState.notesDirty) return;
 
     const seq = ++taskDocState.seq;
-    taskDocState.loading = true;
     try {
         const res = await fetch(`/api/bubbles/${encodeURIComponent(id)}/task`, { headers: taskDocAuthHeaders() });
         if (seq !== taskDocState.seq || taskDocState.bubbleId !== id) return;
         if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
             taskDocState.doc = null;
-            renderTaskDocError(res.status === 404 ? 'La bubble ya no existe.' : `No se pudo leer TASK.md (HTTP ${res.status}).`);
+            taskDocState.error = res.status === 404 ? 'La bubble ya no existe.'
+                : (data.error || `No se pudo leer TASK.md (HTTP ${res.status}).`);
+            renderTaskDoc();
             return;
         }
         const data = await res.json();
         taskDocState.doc = data.doc || null;
         taskDocState.lastHandoff = data.lastHandoff || null;
+        taskDocState.error = '';
         renderTaskDoc();
     } catch (e) {
-        if (seq === taskDocState.seq) renderTaskDocError('Orbit no responde.');
-    } finally {
-        if (seq === taskDocState.seq) taskDocState.loading = false;
+        if (seq !== taskDocState.seq) return;
+        taskDocState.doc = null;
+        taskDocState.error = 'Orbit no responde.';
+        renderTaskDoc();
     }
 }
 
@@ -122,8 +139,10 @@ document.addEventListener('visibilitychange', () => {
 // Saving
 // ------------------------------------------
 
-// save sends one change; on 409 it shows the current version and asks what to do.
-async function taskDocSave(path, method, body, { onConflictRetry } = {}) {
+// taskDocSave sends one change. On 409 the current version comes back: with onConflictRetry the
+// user chooses between saving their version anyway (the retry) and discarding it (onDiscard);
+// without it (a checkbox) the sheet just shows the current version and nothing else is touched.
+async function taskDocSave(path, method, body, { onConflictRetry, onDiscard } = {}) {
     const id = taskDocState.bubbleId;
     try {
         const res = await fetch(`/api/bubbles/${encodeURIComponent(id)}/task${path}`, {
@@ -135,15 +154,14 @@ async function taskDocSave(path, method, body, { onConflictRetry } = {}) {
             if (data.doc) taskDocState.doc = data.doc;
             if (onConflictRetry) {
                 const overwrite = await appConfirm(
-                    'TASK.md cambió desde que lo abriste (lo editó el agente de la bubble u otra ventana). ' +
-                    '¿Guardas tu versión encima o descartas tus cambios y recargas?',
-                    'El archivo cambió', 'Guardar mi versión', 'Descartar y recargar', true, '⚠️');
+                    'TASK.md cambió desde que empezaste a editar (lo cambió el agente de la bubble u otra ventana). ' +
+                    '¿Guardas tu versión encima o descartas tus cambios y ves la versión actual?',
+                    'El archivo cambió', 'Guardar mi versión', 'Descartar mis cambios', true, '⚠️');
                 if (overwrite) return onConflictRetry();
+                if (onDiscard) onDiscard();
             } else {
-                showToast('TASK.md cambió: se recargó la última versión.');
+                showToast(data.error || 'TASK.md cambió: se muestra la última versión.');
             }
-            taskDocState.editing = false;
-            taskDocState.notesDirty = false;
             renderTaskDoc();
             return false;
         }
@@ -152,6 +170,7 @@ async function taskDocSave(path, method, body, { onConflictRetry } = {}) {
             return false;
         }
         taskDocState.doc = data.doc;
+        taskDocState.error = '';
         return true;
     } catch (e) {
         appAlert('Orbit no responde: no se guardó.', 'No se pudo guardar la ficha', '❌');
@@ -159,11 +178,21 @@ async function taskDocSave(path, method, body, { onConflictRetry } = {}) {
     }
 }
 
+// The text the page shows next to a checkbox (without nested lists); the server checks it against
+// the file's line before toggling.
+function taskDocBoxText(li) {
+    if (!li) return '';
+    const clone = li.cloneNode(true);
+    clone.querySelectorAll('ul, ol, input').forEach(n => n.remove());
+    return clone.textContent.replace(/\s+/g, ' ').trim();
+}
+
 async function toggleTaskDocCheckbox(index, checked, input) {
     const doc = taskDocState.doc;
     if (!doc) return;
     input.disabled = true;
-    const ok = await taskDocSave(`/checkboxes/${index}`, 'POST', { checked, baseHash: doc.hash });
+    const text = taskDocBoxText(input.closest('li'));
+    const ok = await taskDocSave(`/checkboxes/${index}`, 'POST', { checked, baseHash: doc.hash, text });
     if (!ok) input.checked = !checked;
     input.disabled = false;
     if (ok) renderTaskDoc();
@@ -174,8 +203,17 @@ async function createTaskDoc() {
     if (ok) startTaskDocEdit();
 }
 
-function startTaskDocEdit() {
+async function startTaskDocEdit() {
+    if (!taskDocState.doc) return;
+    if (taskDocState.notesDirty) {
+        const discard = await appConfirm(
+            'Tienes notas de trabajo sin guardar. Guárdalas antes de editar el archivo completo, o descártalas.',
+            'Notas sin guardar', 'Descartar notas', 'Volver a las notas', true, '📝');
+        if (!discard) return;
+        taskDocResetNotes();
+    }
     taskDocState.editing = true;
+    taskDocState.editBaseHash = taskDocState.doc.hash;
     renderTaskDoc();
     const ta = document.getElementById('taskdoc-editor');
     if (ta) {
@@ -185,9 +223,21 @@ function startTaskDocEdit() {
     }
 }
 
-function cancelTaskDocEdit() {
+function taskDocEndEdit() {
     taskDocState.editing = false;
+    taskDocState.editBaseHash = '';
+}
+
+function taskDocResetNotes() {
+    taskDocState.notesDirty = false;
+    taskDocState.notesDraft = '';
+    taskDocState.notesBaseHash = '';
+}
+
+function cancelTaskDocEdit() {
+    taskDocEndEdit();
     renderTaskDoc();
+    loadTaskDoc(); // loads were paused while editing
 }
 
 async function saveTaskDocEdit() {
@@ -195,35 +245,40 @@ async function saveTaskDocEdit() {
     if (!ta || !taskDocState.doc) return;
     const content = ta.value;
     // On a conflict the dialog asks with the editor (and its text) still on screen.
-    const ok = await taskDocSave('', 'PUT', { content, baseHash: taskDocState.doc.hash }, {
+    const ok = await taskDocSave('', 'PUT', { content, baseHash: taskDocState.editBaseHash }, {
         onConflictRetry: () => taskDocSave('', 'PUT', { content }),
+        onDiscard: taskDocEndEdit,
     });
     if (ok) {
-        taskDocState.editing = false;
+        taskDocEndEdit();
         renderTaskDoc();
         showToast('Ficha guardada');
     }
 }
 
 async function saveTaskDocNotes() {
-    const ta = document.getElementById('taskdoc-notes-input');
-    if (!ta || !taskDocState.doc) return;
-    const body = ta.value;
+    if (!taskDocState.doc || !taskDocState.notesDirty) return;
+    const body = taskDocState.notesDraft;
     const btn = document.getElementById('taskdoc-notes-save');
     if (btn) btn.disabled = true;
-    const ok = await taskDocSave('/sections/notes', 'PATCH', { body, baseHash: taskDocState.doc.hash }, {
+    const ok = await taskDocSave('/sections/notes', 'PATCH', { body, baseHash: taskDocState.notesBaseHash }, {
         onConflictRetry: () => taskDocSave('/sections/notes', 'PATCH', { body }),
+        onDiscard: taskDocResetNotes,
     });
     if (btn) btn.disabled = false;
     if (ok) {
-        taskDocState.notesDirty = false;
+        taskDocResetNotes();
         renderTaskDoc();
         showToast('Notas guardadas');
     }
 }
 
-function onTaskDocNotesInput() {
-    taskDocState.notesDirty = true;
+function onTaskDocNotesInput(el) {
+    if (!taskDocState.notesDirty) {
+        taskDocState.notesDirty = true;
+        taskDocState.notesBaseHash = taskDocState.doc ? taskDocState.doc.hash : '';
+    }
+    taskDocState.notesDraft = el.value;
     const btn = document.getElementById('taskdoc-notes-save');
     if (btn) btn.hidden = false;
 }
@@ -232,14 +287,19 @@ function onTaskDocNotesInput() {
 // Rendering
 // ------------------------------------------
 
+// The body of the first "## Notas de trabajo" (or "## Notas") section, outside code fences: the
+// same section the server edits.
 function taskDocNotesBody(content) {
-    // Mirrors the server: the first "## Notas de trabajo" (or "## Notas") section, outside code fences.
     const lines = String(content || '').replace(/\r/g, '').split('\n');
-    let inFence = false, start = -1, end = lines.length;
+    let fence = null, start = -1, end = lines.length;
     for (let i = 0; i < lines.length; i++) {
         const l = lines[i];
-        if (/^\s*(```|~~~)/.test(l)) { inFence = !inFence; continue; }
-        if (inFence) continue;
+        const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
+        if (fence) {
+            if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null;
+            continue;
+        }
+        if (f && !(f[1][0] === '`' && f[2].includes('`'))) { fence = f[1]; continue; }
         if (/^#{1,2} /.test(l)) {
             if (start >= 0) { end = i; break; }
             if (l.startsWith('## ') && TASKDOC_NOTES_ALIASES.includes(taskDocNormalize(l.slice(3)))) start = i;
@@ -279,10 +339,12 @@ function taskDocDetachNotes(root) {
     }
 }
 
+// The ticket: the project task's link, or a "Ticket:"/"Notion:" line of the file. Any other URL in
+// the text (a design doc, a reference) is not taken for it.
 function taskDocTicketUrl(link, content) {
     if (link && taskDocSafeUrl(link.url)) return link.url;
-    const m = String(content || '').match(TASKDOC_NOTION_RE);
-    return m ? m[0] : '';
+    const m = TASKDOC_TICKET_LINE_RE.exec(String(content || ''));
+    return m ? taskDocSafeUrl(m[1]) : '';
 }
 
 function taskDocRelativeTime(iso) {
@@ -294,11 +356,6 @@ function taskDocRelativeTime(iso) {
     const hours = Math.round(mins / 60);
     if (hours < 24) return `hace ${hours} h`;
     return d.toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function renderTaskDocError(msg) {
-    const main = document.getElementById('taskdoc-main');
-    if (main) main.innerHTML = `<div class="taskdoc-empty">⚠️ ${escapeHtml(msg)}</div>`;
 }
 
 function renderTaskDoc() {
@@ -316,9 +373,10 @@ function renderTaskDocToolbar(doc) {
     const meta = document.getElementById('taskdoc-meta');
     const actions = document.getElementById('taskdoc-actions');
     if (!meta || !actions) return;
+    const reload = '<button class="btn btn-sm btn-ghost" onclick="loadTaskDoc()" title="Volver a leer TASK.md">⟳</button>';
     if (!doc) {
-        meta.textContent = 'Cargando…';
-        actions.innerHTML = '';
+        meta.textContent = taskDocState.error ? 'No se pudo leer' : 'Cargando…';
+        actions.innerHTML = taskDocState.error ? reload : '';
         return;
     }
     meta.textContent = doc.exists
@@ -329,8 +387,7 @@ function renderTaskDocToolbar(doc) {
             <button class="btn btn-sm btn-ghost" onclick="cancelTaskDocEdit()">Cancelar</button>
             <button class="btn btn-sm btn-primary" onclick="saveTaskDocEdit()">💾 Guardar</button>`;
     } else if (doc.exists) {
-        actions.innerHTML = `
-            <button class="btn btn-sm btn-ghost" onclick="loadTaskDoc()" title="Volver a leer TASK.md">⟳</button>
+        actions.innerHTML = `${reload}
             <button class="btn btn-sm" onclick="startTaskDocEdit()">✏️ Editar</button>`;
     } else {
         actions.innerHTML = '';
@@ -341,7 +398,9 @@ function renderTaskDocMain(doc) {
     const main = document.getElementById('taskdoc-main');
     if (!main) return;
     if (!doc) {
-        main.innerHTML = '<div class="taskdoc-empty">Cargando la ficha…</div>';
+        main.innerHTML = taskDocState.error
+            ? `<div class="taskdoc-empty">⚠️ ${escapeHtml(taskDocState.error)}</div>`
+            : '<div class="taskdoc-empty">Cargando la ficha…</div>';
         return;
     }
     if (taskDocState.editing) {
@@ -368,7 +427,8 @@ function renderTaskDocMain(doc) {
     const body = document.createElement('div');
     body.className = 'taskdoc-markdown';
     body.innerHTML = taskDocRender(doc.content);
-    // Number the checkboxes before removing the notes, so the index matches the file.
+    // Number the checkboxes before removing the notes, so the index matches the file. The server
+    // also checks each box's text, in case the page and the file number them differently.
     const boxes = Array.from(body.querySelectorAll('input.taskdoc-check'));
     const interactive = boxes.length === doc.checkboxes;
     boxes.forEach((box, i) => {
@@ -407,8 +467,8 @@ function renderTaskDocSide(doc, link) {
     if (link) {
         const phase = link.phaseName ? ` · ${escapeHtml(link.phaseName)}` : '';
         const ticketId = link.externalId ? ` (${escapeHtml(link.externalId)})` : '';
-        rows.push(`<button class="taskdoc-link" onclick="openProjectsPanelAt('${escapeHtml(link.projectId)}', '${escapeHtml(link.taskKey)}')"
-                     title="Abrir en Proyectos">
+        rows.push(`<button class="taskdoc-link taskdoc-project-link" data-project="${escapeHtml(link.projectId)}"
+                     data-task="${escapeHtml(link.taskKey)}" title="Abrir la tarea en Proyectos">
                      <span class="pj-dot" style="background:${projectSafeColor(link.color)}"></span>
                      ${escapeHtml(link.shortName || link.name)}${phase} · ${escapeHtml(link.taskKey)}${ticketId}</button>`);
     }
@@ -447,31 +507,28 @@ function renderTaskDocSide(doc, link) {
             ${summary ? `<details class="taskdoc-handoff-done"><summary>Lo que se hizo</summary><div class="taskdoc-markdown taskdoc-small">${taskDocRender(summary)}</div></details>` : ''}`));
     }
 
-    // Working notes, edited here.
+    // Working notes, edited here. The draft lives in taskDocState, so no re-render drops it.
     if (doc.exists && !taskDocState.editing) {
         cards.push(taskDocCard('📝 Notas de trabajo', `
             <textarea id="taskdoc-notes-input" class="taskdoc-notes" rows="6" spellcheck="false"
                 placeholder="Decisiones, comandos, dudas… Se guardan en la sección «Notas de trabajo» del TASK.md."
-                oninput="onTaskDocNotesInput()"></textarea>
+                oninput="onTaskDocNotesInput(this)"></textarea>
             <button id="taskdoc-notes-save" class="btn btn-sm btn-primary" hidden onclick="saveTaskDocNotes()">💾 Guardar notas</button>`));
     }
 
-    // A re-render (new PRs, project links…) must not drop notes being typed.
-    const typing = document.getElementById('taskdoc-notes-input');
-    const draft = taskDocState.notesDirty && typing ? typing.value : null;
     side.innerHTML = cards.join('');
+    const projectLink = side.querySelector('.taskdoc-project-link');
+    if (projectLink) {
+        projectLink.addEventListener('click', () => {
+            if (typeof openProjectAtTask === 'function') openProjectAtTask(projectLink.dataset.project, projectLink.dataset.task);
+        });
+    }
     const notes = document.getElementById('taskdoc-notes-input');
-    if (notes) notes.value = draft !== null ? draft : taskDocNotesBody(doc.content);
+    if (notes) notes.value = taskDocState.notesDirty ? taskDocState.notesDraft : taskDocNotesBody(doc.content);
     const saveBtn = document.getElementById('taskdoc-notes-save');
-    if (saveBtn && draft !== null) saveBtn.hidden = false;
+    if (saveBtn) saveBtn.hidden = !taskDocState.notesDirty;
 }
 
 function taskDocCard(title, html) {
     return `<section class="taskdoc-card"><h3 class="taskdoc-card-title">${title}</h3>${html}</section>`;
-}
-
-// Opens the Projects panel on a task (from the "Enlaces" card).
-function openProjectsPanelAt(projectId, taskKey) {
-    if (typeof projectsSelectedId !== 'undefined') projectsSelectedId = projectId;
-    if (typeof openProjectsPanel === 'function') openProjectsPanel();
 }

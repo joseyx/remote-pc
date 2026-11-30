@@ -2,6 +2,7 @@ package taskdoc
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -165,5 +166,77 @@ func TestCriteriaBodyKeepsCheckedItems(t *testing.T) {
 func TestHash(t *testing.T) {
 	if Hash("a") == Hash("b") || Hash("a") != Hash("a") || len(Hash("")) != 16 {
 		t.Error("Hash must be stable, distinct and 16 hex chars")
+	}
+}
+
+// A ticket pasted as the description often has its own "##" headings: they must not end the
+// section, duplicate text on the next save, or pass for another section.
+func TestReplaceSectionDemotesHeadingsInTheBody(t *testing.T) {
+	doc := "# Tarea: X\n\n- meta\n"
+	var err error
+	for _, body := range []string{"## Contexto\nA", "## Contexto\nB"} {
+		if doc, err = ReplaceSection(doc, SectionDescription, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := "# Tarea: X\n\n- meta\n\n## Descripción\n\n### Contexto\nB\n"; doc != want {
+		t.Errorf("re-import:\n%s\nwant:\n%s", doc, want)
+	}
+
+	doc, _ = ReplaceSection("# T\n", SectionDescription, "# Ticket\n## Criterios de aceptación\n- [ ] del ticket\n```\n## en código\n```")
+	if want := "# T\n\n## Descripción\n\n### Ticket\n#### Criterios de aceptación\n- [ ] del ticket\n```\n## en código\n```\n"; doc != want {
+		t.Errorf("demoted:\n%s\nwant:\n%s", doc, want)
+	}
+	doc, _ = ReplaceSection(doc, SectionCriteria, "- [ ] real")
+	if !strings.Contains(doc, "- [ ] del ticket\n```\n## en código\n```\n\n## Criterios de aceptación\n\n- [ ] real\n") {
+		t.Errorf("criteria must get its own section after the description:\n%s", doc)
+	}
+
+	if got := demoteHeadings("### Ya bajo\ntexto"); got != "### Ya bajo\ntexto" {
+		t.Errorf("headings already at level 3 must stay: %q", got)
+	}
+	if got := demoteHeadings("## A\n###### B"); got != "### A\n###### B" {
+		t.Errorf("levels are capped at 6: %q", got)
+	}
+}
+
+func TestFencesFollowCommonMark(t *testing.T) {
+	// A shorter or different fence does not close the block.
+	doc := "# T\n\n````\n```\n## Notas\n- [ ] no\n````\n~~~\n```\n## Notas\n~~~\n## Notas de trabajo\nsí\n- [ ] sí\n"
+	if got := SectionBody(doc, SectionNotes); got != "sí\n- [ ] sí" {
+		t.Errorf("notes = %q", got)
+	}
+	if n := CheckboxCount(doc); n != 1 {
+		t.Errorf("CheckboxCount = %d, want 1", n)
+	}
+}
+
+func TestBlockquoteCheckboxesCount(t *testing.T) {
+	doc := "> - [ ] citada\n> > 1. [x] anidada\n- [ ] normal\n"
+	if total, checked := CheckboxStats(doc); total != 3 || checked != 1 {
+		t.Fatalf("CheckboxStats = %d, %d; want 3, 1", total, checked)
+	}
+	got, err := ToggleCheckbox(doc, 0, true)
+	if err != nil || got != "> - [x] citada\n> > 1. [x] anidada\n- [ ] normal\n" {
+		t.Errorf("toggle in a blockquote = %q, %v", got, err)
+	}
+}
+
+func TestToggleCheckboxText(t *testing.T) {
+	doc := "- [ ] Usar **la librería** de [Excel](https://example.com/x)\n- [ ] Otro\n  con más texto\n"
+	if _, err := ToggleCheckboxText(doc, 0, true, "Usar la librería de Excel"); err != nil {
+		t.Errorf("rendered text must match the markup: %v", err)
+	}
+	if _, err := ToggleCheckboxText(doc, 1, true, "Otro con más texto"); err != nil {
+		t.Errorf("a multi-line item must match its first line: %v", err)
+	}
+	if _, err := ToggleCheckboxText(doc, 0, true, "Otro"); !errors.Is(err, ErrCheckboxMismatch) {
+		t.Errorf("another box's text must be rejected, err = %v", err)
+	}
+	if _, err := ToggleCheckboxText(doc, 5, true, "x"); !errors.Is(err, ErrCheckboxNotFound) {
+		t.Errorf("missing index err = %v", err)
+	}
+	if got, err := ToggleCheckboxText(doc, 1, true, ""); err != nil || !strings.Contains(got, "- [x] Otro") {
+		t.Errorf("without text it toggles by index: %q, %v", got, err)
 	}
 }

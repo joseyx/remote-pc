@@ -10,6 +10,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Section is one of the sections the Cockpit and the MCP tools edit by name.
@@ -27,6 +28,7 @@ const MaxSize = 256 << 10
 var (
 	ErrUnknownSection   = errors.New("sección desconocida: usa description, criteria o notes")
 	ErrCheckboxNotFound = errors.New("esa casilla ya no existe en TASK.md")
+	ErrCheckboxMismatch = errors.New("esa casilla no coincide con la del archivo: recarga la ficha o márcala desde Editar")
 	ErrTooLarge         = errors.New("TASK.md supera el tamaño máximo (256 KB)")
 )
 
@@ -61,10 +63,35 @@ func Hash(content string) string {
 }
 
 var (
-	// checkboxRe matches a GFM task-list item; like Markdown renderers, it needs a space after "]".
-	checkboxRe = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s`)
-	fenceRe    = regexp.MustCompile("^\\s*(```|~~~)")
+	// checkboxRe matches a GFM task-list item, also inside a blockquote; like Markdown renderers,
+	// it needs a space after "]".
+	checkboxRe = regexp.MustCompile(`^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s`)
+	fenceRe    = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+	headingRe  = regexp.MustCompile(`^(#{1,6})(\s|$)`)
 )
+
+// fenceTracker follows CommonMark fenced code blocks: a fence closes only with the same character,
+// at least as long as the opening one, and nothing else on the line.
+type fenceTracker struct {
+	char byte
+	size int
+}
+
+// step reports whether line is inside a fenced block (fence lines included).
+func (f *fenceTracker) step(line string) bool {
+	m := fenceRe.FindStringSubmatch(line)
+	if f.size == 0 {
+		if m == nil || (m[1][0] == '`' && strings.Contains(m[2], "`")) {
+			return false
+		}
+		f.char, f.size = m[1][0], len(m[1])
+		return true
+	}
+	if m != nil && m[1][0] == f.char && len(m[1]) >= f.size && strings.TrimSpace(m[2]) == "" {
+		f.size = 0
+	}
+	return true
+}
 
 type heading struct {
 	line  int
@@ -80,14 +107,10 @@ type scanResult struct {
 // scan finds the level-1/2 headings and the checkboxes outside fenced code blocks.
 func scan(lines []string) scanResult {
 	var res scanResult
-	inFence := false
+	var fence fenceTracker
 	for i, raw := range lines {
 		l := strings.TrimRight(raw, "\r")
-		if fenceRe.MatchString(l) {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
+		if fence.step(l) {
 			continue
 		}
 		switch {
@@ -153,9 +176,40 @@ func SectionBody(content string, kind Section) string {
 	return ""
 }
 
+// demoteHeadings shifts the headings of a section body so the highest one is level 3. A "#" or "##"
+// in a pasted ticket would otherwise end the section (and could even match another section's
+// name), so the next save would split or duplicate the text.
+func demoteHeadings(body string) string {
+	lines := strings.Split(body, "\n")
+	top := 7
+	var fence fenceTracker
+	for _, l := range lines {
+		if fence.step(l) {
+			continue
+		}
+		if m := headingRe.FindStringSubmatch(l); m != nil && len(m[1]) < top {
+			top = len(m[1])
+		}
+	}
+	if top > 2 {
+		return body
+	}
+	shift := 3 - top
+	fence = fenceTracker{}
+	for i, l := range lines {
+		if fence.step(l) {
+			continue
+		}
+		if m := headingRe.FindStringSubmatch(l); m != nil {
+			lines[i] = strings.Repeat("#", min(len(m[1])+shift, 6)) + l[len(m[1]):]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // ReplaceSection sets the body of the first section of that kind, keeping its heading. A missing
 // section is added before the next editable section that follows it (description, criteria,
-// notes), or at the end.
+// notes), or at the end. Headings inside body are demoted below the section's own.
 func ReplaceSection(content string, kind Section, body string) (string, error) {
 	order := -1
 	for i, d := range sectionDefs {
@@ -166,7 +220,7 @@ func ReplaceSection(content string, kind Section, body string) (string, error) {
 	if order < 0 {
 		return "", ErrUnknownSection
 	}
-	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	body = demoteHeadings(strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n")))
 	block := []string{""}
 	if body != "" {
 		block = append(block, strings.Split(body, "\n")...)
@@ -252,6 +306,40 @@ func ToggleCheckbox(content string, index int, checked bool) (string, error) {
 	}
 	lines[ln] = lines[ln][:m[2]] + mark + lines[ln][m[3]:]
 	return joinLines(lines), nil
+}
+
+// ToggleCheckboxText is ToggleCheckbox, but only when the box's text matches text, the text the page
+// shows next to it. That catches a page whose numbering of the boxes differs from the file's.
+// Markup is ignored; the file's line may be the start of a longer rendered item.
+func ToggleCheckboxText(content string, index int, checked bool, text string) (string, error) {
+	if text != "" {
+		lines := splitLines(content)
+		boxes := scan(lines).boxes
+		if index < 0 || index >= len(boxes) {
+			return "", ErrCheckboxNotFound
+		}
+		l := strings.TrimRight(lines[boxes[index]], "\r")
+		m := checkboxRe.FindStringIndex(l)
+		if !strings.HasPrefix(checkboxKey(text), checkboxKey(l[m[1]:])) {
+			return "", ErrCheckboxMismatch
+		}
+	}
+	return ToggleCheckbox(content, index, checked)
+}
+
+var mdLinkRe = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+
+// checkboxKey keeps the letters and digits of a checkbox's text (and only the text of its links), so
+// the Markdown source and the rendered text compare equal.
+func checkboxKey(s string) string {
+	s = mdLinkRe.ReplaceAllString(s, "$1")
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // CriteriaBody turns a list of criteria into task-list lines. A criterion whose text is already a
