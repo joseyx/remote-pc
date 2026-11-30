@@ -51,6 +51,10 @@ func TestHandler(t *testing.T) {
 // The "PR abierta" status must be wired in the status config, its badge style
 // and both pickers (the bubble card menu and the new-bubble wizard).
 func TestPROpenStatusIsWired(t *testing.T) {
+	// Check the embedded assets, not an installed override (ORBIT_STATIC_DIR or
+	// %LOCALAPPDATA%\Orbit\static).
+	t.Setenv("ORBIT_STATIC_DIR", "")
+	t.Setenv("LOCALAPPDATA", "")
 	get := func(path string) string {
 		req := httptest.NewRequest("GET", path, nil)
 		rec := httptest.NewRecorder()
