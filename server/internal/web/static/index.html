@@ -11,7 +11,7 @@
 
     <!-- Modular Stylesheets -->
     <link rel="stylesheet" href="css/base.css?v=2.2.2">
-    <link rel="stylesheet" href="css/layout.css?v=2.3.0">
+    <link rel="stylesheet" href="css/layout.css?v=2.4.0">
     <link rel="stylesheet" href="css/bubbles.css?v=2.6.2">
     <link rel="stylesheet" href="css/terminal.css?v=2.5.0">
     <link rel="stylesheet" href="css/views.css">
@@ -102,6 +102,7 @@
                     <button class="btn btn-sm" id="btn-sys-menu" onclick="toggleSystemMenu(event)" title="Ajustes, utilidades y conectividad del sistema">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                         <span>Sistema</span>
+                        <span class="sys-update-dot" id="sys-menu-update-dot" title="Hay una versión nueva de Orbit" hidden></span>
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left: 2px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
                     </button>
                     <div class="dropdown-menu dropdown-menu-right" id="sys-dropdown-menu">
@@ -178,6 +179,16 @@
                                 <span class="item-label">Plugins &amp; Extensiones</span>
                                 <span class="item-sub">Whisper Transcriber, etc.</span>
                             </div>
+                        </div>
+
+                        <!-- Orbit updates -->
+                        <div class="dropdown-item" id="sys-menu-update" onclick="checkUpdatesFromMenu()" title="Buscar una versión nueva de Orbit">
+                            <div class="item-icon">⬆️</div>
+                            <div class="item-content">
+                                <span class="item-label">Buscar actualización</span>
+                                <span class="item-sub" id="sys-menu-update-sub">Versión de Orbit</span>
+                            </div>
+                            <span class="item-badge badge-update" id="sys-menu-update-badge" hidden>NUEVA</span>
                         </div>
 
                         <div class="dropdown-divider"></div>
@@ -2018,9 +2029,7 @@
                     Host en línea
                 </span>
                 <span style="color: var(--border-subtle); font-size: 10px;">·</span>
-                <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;" id="modal-orbit-version">Orbit v1.12.1</span>
-                <button class="btn btn-sm" id="btn-check-update-stats" onclick="checkForUpdates(false)" style="padding: 1px 7px; font-size: 10px; border-color: rgba(59, 130, 246, 0.3); color: #93c5fd;" title="Buscar actualizaciones de Orbit">🔍 Buscar actualización</button>
-                <button class="btn btn-sm" id="btn-open-doctor" onclick="openDoctorModal()" style="padding: 1px 7px; font-size: 10px; border-color: rgba(52, 211, 153, 0.3); color: #34d399;" title="Diagnóstico de entorno y herramientas (Orbit Doctor)">🩺 Doctor</button>
+                <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;" id="modal-orbit-version">Orbit v1.12.2</span>
             </div>
             <button class="btn btn-sm" onclick="closeSystemStatsModal()">Listo</button>
         </div>
@@ -2168,7 +2177,7 @@
     <script src="js/github.js?v=1.0.0"></script>
     <script src="js/taskdoc.js?v=1.0.0"></script>
     <script src="js/palette.js?v=2.4.2"></script>
-    <script src="js/system.js?v=2.5.1"></script>
+    <script src="js/system.js?v=2.6.0"></script>
     <script src="js/plugins.js?v=2.6.3"></script>
     <script src="js/sidebar-resize.js?v=1.0.0"></script>
     <script src="js/app.js?v=2.7.2"></script>

@@ -411,3 +411,44 @@ func TestVPNStatesAreWired(t *testing.T) {
 		t.Error("bubbles.css should style .vpn-dot.error")
 	}
 }
+
+// "Buscar actualización" lives in the System menu, next to Doctor and Plugins, with a dot on the
+// System button when a new version is available. The resource monitor no longer carries it (nor the
+// Doctor button, already in the System menu).
+func TestUpdateCheckLivesInTheSystemMenu(t *testing.T) {
+	index := readStatic(t, "index.html")
+	menuStart := strings.Index(index, `id="sys-dropdown-menu"`)
+	menuEnd := strings.Index(index, `Recargar Cockpit`)
+	item := strings.Index(index, `id="sys-menu-update"`)
+	if menuStart < 0 || menuEnd < menuStart || item < menuStart || item > menuEnd {
+		t.Error("the update item must be inside the System menu")
+	}
+	for _, want := range []string{
+		`onclick="checkUpdatesFromMenu()"`,
+		`id="sys-menu-update-sub"`,
+		`id="sys-menu-update-badge" hidden>NUEVA<`,
+		`id="sys-menu-update-dot"`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html should contain %q", want)
+		}
+	}
+	for _, gone := range []string{`btn-check-update-stats`, `btn-open-doctor`} {
+		if strings.Contains(index, gone) {
+			t.Errorf("index.html still has %s in the resource monitor", gone)
+		}
+	}
+
+	system := readStatic(t, "js/system.js")
+	for _, want := range []string{"function checkUpdatesFromMenu()", "function renderUpdateMenuState(data)", "renderUpdateMenuState(data);"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("system.js should contain %q", want)
+		}
+	}
+	if strings.Contains(system, "btn-check-update-stats") {
+		t.Error("system.js still looks for the removed button")
+	}
+	if css := readStatic(t, "css/layout.css"); !strings.Contains(css, ".sys-update-dot[hidden]") || !strings.Contains(css, ".item-badge.badge-update") {
+		t.Error("layout.css should style the update dot (hidden by default) and the NUEVA badge")
+	}
+}

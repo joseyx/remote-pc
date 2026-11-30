@@ -3,6 +3,16 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.12.2] - 2026-11-30
+
+### ✨ Nuevas Funcionalidades (Features)
+- **«Buscar actualización» en el menú Sistema** (#99, #98): la opción estaba en el pie del monitor de recursos, donde nadie la buscaba.
+  - Nueva opción «⬆️ Buscar actualización» en «Sistema», junto a Diagnóstico y Plugins. Muestra la versión actual («Orbit vX · al día») y al hacer clic busca en el momento: abre la ventana de actualización o avisa que ya está al día.
+  - Con una versión nueva disponible, la opción muestra «vX disponible» con la etiqueta «NUEVA» y el botón «Sistema» lleva un punto azul. El botón azul del encabezado se mantiene.
+  - El monitor de recursos deja de tener «Buscar actualización» y «Doctor» (este ya está en «Sistema»).
+
+---
+
 ## [1.12.1] - 2026-11-30
 
 ### 🐛 Correcciones (Bug Fixes)
