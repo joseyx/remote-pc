@@ -227,6 +227,27 @@ header {
     border: 1px solid rgba(244, 63, 94, 0.3);
 }
 
+.dropdown-item .item-badge.badge-update {
+    background: rgba(59, 130, 246, 0.15);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+/* Dot on the System button when a new Orbit version is available */
+.sys-update-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+    flex-shrink: 0;
+}
+
+.sys-update-dot[hidden] {
+    display: none;
+}
+
 
 /* App Layout Container */
 .app-container {

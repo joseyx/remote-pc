@@ -822,12 +822,32 @@ function drawRamHistoryChart() {
 let latestUpdateInfo = null;
 let isUpdatingOrbit = false;
 
-async function checkForUpdates(silent = true) {
-    const btnCheck = document.getElementById('btn-check-update-stats');
-    if (btnCheck) {
-        btnCheck.disabled = true;
-        btnCheck.textContent = 'Verificando...';
+// Shows the last version check in the System menu: the current version, or the new one with a
+// "NUEVA" badge and a dot on the System button so the update shows without opening the menu.
+function renderUpdateMenuState(data) {
+    const sub = document.getElementById('sys-menu-update-sub');
+    const badge = document.getElementById('sys-menu-update-badge');
+    const dot = document.getElementById('sys-menu-update-dot');
+    const available = !!(data && data.updateAvailable);
+    if (sub && data) {
+        sub.textContent = available
+            ? 'v' + data.latestVersion + ' disponible'
+            : 'Orbit v' + (data.currentVersion || '?') + ' · al día';
     }
+    if (badge) badge.hidden = !available;
+    if (dot) dot.hidden = !available;
+}
+
+// "Buscar actualización" in the System menu: a fresh check that opens the update window, or says
+// that Orbit is up to date.
+function checkUpdatesFromMenu() {
+    closeSystemMenu();
+    checkForUpdates(false);
+}
+
+async function checkForUpdates(silent = true) {
+    const menuSub = document.getElementById('sys-menu-update-sub');
+    if (!silent && menuSub) menuSub.textContent = 'Buscando…';
 
     try {
         const token = serverInfo ? serverInfo.authToken : '';
@@ -840,6 +860,7 @@ async function checkForUpdates(silent = true) {
         const curVerStr = data.currentVersion ? 'v' + data.currentVersion : 'v1.0.0';
         const verEl = document.getElementById('modal-orbit-version');
         if (verEl) verEl.textContent = 'Orbit ' + curVerStr;
+        renderUpdateMenuState(data);
 
         const headerBtn = document.getElementById('header-update-btn');
         const headerText = document.getElementById('header-update-text');
@@ -860,13 +881,9 @@ async function checkForUpdates(silent = true) {
         }
     } catch (err) {
         console.error('Error verificando actualizaciones:', err);
+        if (menuSub) menuSub.textContent = 'No se pudo verificar la versión';
         if (!silent) {
             alert('Error al verificar actualizaciones de Orbit: ' + (err.message || err));
-        }
-    } finally {
-        if (btnCheck) {
-            btnCheck.disabled = false;
-            btnCheck.textContent = '🔍 Buscar actualización';
         }
     }
 }
