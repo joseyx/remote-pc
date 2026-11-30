@@ -73,6 +73,7 @@ type CreateBubbleRequest struct {
 	TaskID          string        `json:"taskId"`                // e.g. "TAR-1120" (Aditum), "dialogos-mx" (Brif), or "feature-login"
 	Name            string        `json:"name"`                  // optional human name
 	BaseBranch      string        `json:"baseBranch"`            // e.g. "development", "main"
+	BranchPrefix    string        `json:"branchPrefix,omitempty"` // "feature" | "hotfix" | "" (workspace default); see prefixedTaskID
 	CloneBranch     string        `json:"cloneBranch,omitempty"` // If set, checkout/clone this existing branch directly
 	UseSlim         bool          `json:"useSlim"`               // For Aditum: seed aditum_slim (true by default)
 	SeedSchema      string        `json:"seedSchema,omitempty"`  // Custom seed schema if any

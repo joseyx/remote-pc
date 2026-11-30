@@ -25,6 +25,9 @@ const (
 	eventKindWorkspaces = "workspaces"
 	// eventKindClickUp: the ClickUp poller found new mentions; the page fetches /api/clickup/mentions.
 	eventKindClickUp = "clickup"
+	// eventKindProjects: a project, task status or wait changed (or a task got its bubble); the page
+	// fetches /api/projects (and the open project).
+	eventKindProjects = "projects"
 
 	// eventCoalesceWindow merges the bursts a single operation produces (creating a bubble rescans
 	// worktrees, then spawns its terminal) into one hint per kind.
