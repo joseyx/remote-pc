@@ -3,7 +3,7 @@
 
 #define MyAppName "Orbit"
 #ifndef MyAppVersion
-#define MyAppVersion "1.12.2"
+#define MyAppVersion "1.13.0"
 #endif
 #define MyAppPublisher "Orbit"
 #define MyAppExeName "orbit.exe"
