@@ -15,6 +15,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### 🔧 Mantenimiento (Chore)
 - **CI sin runner `macos-latest`** (#106): se elimina el runner `macos-latest` del workflow de pruebas por sus largos tiempos de espera en cola; la compilación para macOS (`darwin/arm64` y `darwin/amd64`) se mantiene cubierta en `Cross-Compilation Matrix` y `release.yml`.
+- **PRs de release sin issue obligatorio** (#106): `validate-pr.yml` ya no exige un issue vinculado en PRs de release (`develop` → `main` o `chore/release-*` → `develop`), manteniendo la validación de descripción y de issues referenciados.
 
 ---
 

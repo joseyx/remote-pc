@@ -21,6 +21,9 @@ jobs:
           script: |
             const body = context.payload.pull_request.body || '';
             const title = context.payload.pull_request.title || '';
+            const headRef = context.payload.pull_request.head.ref || '';
+            const baseRef = context.payload.pull_request.base.ref || '';
+            const isReleasePR = (headRef === 'develop' && baseRef === 'main') || headRef.startsWith('chore/release-');
             const prNumber = context.payload.pull_request.number;
             const owner = context.repo.owner;
             const repo = context.repo.repo;
@@ -49,7 +52,9 @@ jobs:
             const matches = [...bodyWithoutComments.matchAll(issueRegex)];
 
             if (matches.length === 0) {
-              errors.push("No se encontro ningun issue vinculado. Debes incluir una referencia como `Closes #<numero>`, `Fixes #<numero>` o `Refs #<numero>` correspondiente a este repositorio.");
+              if (!isReleasePR) {
+                errors.push("No se encontro ningun issue vinculado. Debes incluir una referencia como `Closes #<numero>`, `Fixes #<numero>` o `Refs #<numero>` correspondiente a este repositorio.");
+              }
             } else {
               // Validar que cada issue referenciado realmente exista y sea un issue (no otro PR)
               for (const match of matches) {
@@ -119,7 +124,11 @@ jobs:
 
               core.setFailed("La validacion del Pull Request ha fallado:\n" + errors.join("\n"));
             } else {
-              core.info("✅ Pull Request validado exitosamente: Issue vinculado y descripcion completa.");
+              if (isReleasePR && matches.length === 0) {
+                core.info("✅ Pull Request de release validado exitosamente (issue opcional).");
+              } else {
+                core.info("✅ Pull Request validado exitosamente: Issue vinculado y descripcion completa.");
+              }
               try {
                 const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: prNumber });
                 const existing = comments.find(c => c.body && c.body.includes(botSignature));
