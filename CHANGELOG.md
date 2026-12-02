@@ -3,6 +3,22 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.13.0] - 2026-12-02
+
+### ✨ Nuevas Funcionalidades (Features)
+- **Agentes IA configurables por workspace** (#103, #104): permite restringir qué agentes CLI (**Claude Code** `claude` y/o **Antigravity CLI** `agy`, o ninguno para solo Shell) están habilitados en cada workspace.
+  - Nuevo campo `allowedAgents` en `WorkspaceInfo` con persistencia en `workspaces.json` y retrocompatibilidad para configuraciones previas.
+  - Defaults de semilla/migración: **Aditum** solo `claude`, **Brif** solo `agy`, **General** ambos.
+  - Validación en API (`POST /api/sessions`, `POST /api/bubbles`, `POST /api/projects/{id}/tasks/{key}/bubble`) que bloquea con `403 Forbidden` cualquier intento de lanzar un agente deshabilitado (validando rol y comando por separado), soporte de `sessionRole: "agy"` y `"agent"`, y defaults de handoff alineados al workspace.
+  - Herramientas MCP actualizadas (`list_workspaces`, `create_workspace_bubble`, `start_project_task`) para informar agentes permitidos y aceptar `claude`, `agy`, `agent` o `shell`.
+  - Cockpit UI: checkboxes de **Agentes IA Permitidos** y badges en **Gestionar Workspaces**, más ocultamiento y validación contextual en barra de terminal, estado vacío, paleta de comandos (`Ctrl+K`) y modal de Handoff.
+
+### 🔧 Mantenimiento (Chore)
+- **CI sin runner `macos-latest`** (#106): se elimina el runner `macos-latest` del workflow de pruebas por sus largos tiempos de espera en cola; la compilación para macOS (`darwin/arm64` y `darwin/amd64`) se mantiene cubierta en `Cross-Compilation Matrix` y `release.yml`.
+- **PRs de release sin issue obligatorio** (#106): `validate-pr.yml` ya no exige un issue vinculado en PRs de release (`develop` → `main` o `chore/release-*` → `develop`), manteniendo la validación de descripción y de issues referenciados.
+
+---
+
 ## [1.12.2] - 2026-11-30
 
 ### ✨ Nuevas Funcionalidades (Features)
