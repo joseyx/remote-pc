@@ -6,8 +6,8 @@ import (
 )
 
 func TestToolsCatalog(t *testing.T) {
-	if len(Tools) != 23 {
-		t.Fatalf("expected 23 tools, got %d", len(Tools))
+	if len(Tools) != 27 {
+		t.Fatalf("expected 27 tools, got %d", len(Tools))
 	}
 
 	expectedTools := map[string]bool{
@@ -34,6 +34,10 @@ func TestToolsCatalog(t *testing.T) {
 		"start_project_task":        true,
 		"get_bubble_task":           true,
 		"update_bubble_task":        true,
+		"list_notes":                true,
+		"get_note":                  true,
+		"save_note":                 true,
+		"append_note":               true,
 	}
 
 	seen := map[string]bool{}

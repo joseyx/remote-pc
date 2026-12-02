@@ -181,7 +181,10 @@ async function fetchBubbles({ onlyIfChanged = false } = {}) {
 function showWorkspaceEmptyView() {
     currentBubble = null;
     const activeCont = document.getElementById('active-bubble-container');
-    if (activeCont) activeCont.style.display = 'none';
+    if (activeCont) {
+        activeCont.style.display = 'none';
+        activeCont.classList.remove('notes-only'); // notes opened without a bubble (js/notes.js)
+    }
     const emptyView = document.getElementById('workspace-empty-view');
     if (emptyView) emptyView.style.display = 'flex';
 }
@@ -745,6 +748,7 @@ async function selectBubble(id) {
     document.getElementById('workspace-empty-view').style.display = 'none';
     const activeCont = document.getElementById('active-bubble-container');
     activeCont.style.display = 'flex';
+    activeCont.classList.remove('notes-only'); // a bubble brings back its bar and tabs
 
     updateBubbleHeaderUI();
 
@@ -868,6 +872,8 @@ function switchWorkspaceTab(tab) {
         loadCalendarView();
     } else if (tab === 'task') {
         loadTaskDoc();
+    } else if (tab === 'notes') {
+        loadNotesView();
     }
 }
 
