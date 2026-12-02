@@ -33,6 +33,9 @@ const (
 	// eventKindTaskDoc: a bubble's TASK.md was saved through the API (the Cockpit or an MCP tool);
 	// the page reloads the task sheet it is showing.
 	eventKindTaskDoc = "taskdoc"
+	// eventKindNotes: a note was created, edited, appended to or deleted (from the Cockpit or an MCP
+	// tool); the page reloads the "💡 Notas" tab if it is showing it.
+	eventKindNotes = "notes"
 
 	// eventCoalesceWindow merges the bursts a single operation produces (creating a bubble rescans
 	// worktrees, then spawns its terminal) into one hint per kind.

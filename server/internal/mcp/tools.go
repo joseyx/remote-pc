@@ -630,6 +630,14 @@ func ExecuteTool(name string, args map[string]interface{}) (string, error) {
 		return handleGetBubbleTask(args)
 	case "update_bubble_task":
 		return handleUpdateBubbleTask(args)
+	case "list_notes":
+		return handleListNotes(args)
+	case "get_note":
+		return handleGetNote(args)
+	case "save_note":
+		return handleSaveNote(args)
+	case "append_note":
+		return handleAppendNote(args)
 	default:
 		return "", fmt.Errorf("herramienta desconocida: %s", name)
 	}

@@ -238,6 +238,7 @@ const eventRefreshState = {
     projects: { running: false, again: false },
     github: { running: false, again: false },
     taskdoc: { running: false, again: false },
+    notes: { running: false, again: false },
 };
 
 function isEventsChannelLive() {
@@ -263,6 +264,7 @@ function connectEventsChannel() {
         refreshFromEvent('clickup');
         refreshFromEvent('projects');
         refreshFromEvent('github');
+        refreshFromEvent('notes');
     };
     ws.onmessage = (ev) => {
         let msg;
@@ -305,6 +307,7 @@ async function refreshFromEvent(kind) {
                 if (isTaskTabActive()) renderTaskDoc(); // and the bubble's PRs
             }
             else if (kind === 'taskdoc') onTaskDocChanged();
+            else if (kind === 'notes') onNotesChanged();
             else await fetchSessions();
         } while (st.again);
     } finally {

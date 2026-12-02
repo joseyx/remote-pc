@@ -514,3 +514,46 @@ func TestWorkspaceAgentsAreWired(t *testing.T) {
 		}
 	}
 }
+
+func TestNotesTabIsWired(t *testing.T) {
+	isolateStaticOverrides(t)
+	get := func(path string) string {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected status 200 for %s, got %d", path, rec.Code)
+		}
+		return strings.ReplaceAll(rec.Body.String(), "\r\n", "\n")
+	}
+	checks := map[string][]string{
+		"/": {`id="tab-btn-notes" onclick="switchWorkspaceTab('notes')"`, `id="tab-pane-notes"`, `id="notes-list"`,
+			`id="notes-body"`, `id="notes-search-input"`, `data-notes-action="new"`, `id="header-notes-btn" onclick="openNotesView()"`, `data-notes-action="close"`, `src="js/notes.js?v=`, `href="css/notes.css?v=`},
+		"/js/notes.js": {"function loadNotesView", "function onNotesChanged", "'/api/notes'", "baseHash: notesState.editBaseHash",
+			"taskDocRender(n.body)", "r.status === 409", `data-note-id="${escapeHtml(n.id)}"`,
+			"selectNote(item.dataset.noteId)", "toggleNotesTag(tag.dataset.tag)", "function openNotesView", "cont.classList.add('notes-only')"},
+		"/js/workspaces.js": {"} else if (tab === 'notes') {\n        loadNotesView();", "activeCont.classList.remove('notes-only');"},
+		"/js/app.js":        {"notes: { running: false, again: false }", "else if (kind === 'notes') onNotesChanged();", "refreshFromEvent('notes');"},
+		"/js/palette.js":    {"openNotesView()"},
+		"/css/notes.css":    {".notes-layout", ".notes-sidebar", ".notes-item.active", ".notes-tag.active", ".notes-edit-banner", "#active-bubble-container.notes-only .workspace-tabs-bar"},
+	}
+	for path, wants := range checks {
+		body := get(path)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s should contain %q", path, want)
+			}
+		}
+	}
+	// Note ids and tags come from files and agents: they reach handlers through data-* attributes,
+	// never interpolated into inline event handlers.
+	notesJS := get("/js/notes.js")
+	if regexp.MustCompile(`on\w+="[^"]*\$\{`).MatchString(notesJS) {
+		t.Error("notes.js must not interpolate values into inline event handlers")
+	}
+	index := get("/")
+	taskAt, notesAt, appAt := strings.Index(index, `src="js/taskdoc.js?v=`), strings.Index(index, `src="js/notes.js?v=`), strings.Index(index, `src="js/app.js?v=`)
+	if taskAt < 0 || notesAt < 0 || appAt < 0 || notesAt < taskAt || notesAt > appAt {
+		t.Error("notes.js must load after taskdoc.js (it reuses its renderer) and before app.js (which calls it on the notes hint)")
+	}
+}
