@@ -100,7 +100,7 @@ claude mcp list
 # orbit: C:\...\orbit.exe mcp - √ Connected
 ```
 
-### Catálogo de Herramientas MCP (23 Herramientas Base)
+### Catálogo de Herramientas MCP (27 Herramientas Base)
 
 Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin está activo.
 
@@ -129,6 +129,10 @@ Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin 
 | `start_project_task` | Crea la bubble de una tarea con el prefijo de rama y la rama base de su fase. |
 | `get_bubble_task` | Muestra la ficha de la tarea de una bubble (su `TASK.md`): descripción, criterios con su avance, notas y último handoff. |
 | `update_bubble_task` | Actualiza la descripción, los criterios de aceptación o las notas de trabajo de la ficha, sin tocar el resto del archivo. |
+| `list_notes` | Lista las notas personales (pestaña «💡 Notas»), con búsqueda y filtro por etiqueta. |
+| `get_note` | Muestra una nota personal completa por su ID o su título. |
+| `save_note` | Crea una nota personal (no duplica títulos) o reemplaza una existente con `note_id`. |
+| `append_note` | Agrega texto al final de una nota sin tocar lo que ya tiene; si no existe una con ese título, la crea. |
 
 ---
 
@@ -187,6 +191,19 @@ La pestaña **📋 Tarea** de cada bubble muestra su `TASK.md`: el archivo que O
 - **Sin pisar cambios:** cada guardado manda la versión que se leyó; si el archivo cambió entretanto (lo editó el agente u otra ventana), Orbit no escribe y muestra la versión nueva.
 - **Desde el tracker:** Orbit no se conecta al tracker. Un agente lee el ticket con su conector y lo escribe con `update_bubble_task` (`description`, `criteria`, `notes`); al reimportar los criterios, los que ya estaban marcados siguen marcados.
 - **API:** `GET/PUT /api/bubbles/{id}/task`, `PATCH /api/bubbles/{id}/task/sections/{description|criteria|notes}` y `POST /api/bubbles/{id}/task/checkboxes/{n}`, con el aviso `taskdoc` en `/ws/events`.
+
+---
+
+## 💡 Notas personales
+
+La pestaña **💡 Notas** (y el botón de la cabecera, que la abre aunque no haya una bubble abierta) guarda tips, comandos y lecciones que conviene recordar entre proyectos.
+
+- **Archivos:** cada nota es un `.md` en `data/notes/`, con `title`, `tags`, `created` y `updated` en el front matter. Un `.md` escrito a mano también se lista (el título sale del primer `# ` o del nombre del archivo).
+- **Desde los agentes:** `save_note` crea una nota y `append_note` le suma un tip sin tocar el resto; pídeles, por ejemplo, «guarda este tip en mis notas de Orbit».
+- **Búsqueda:** por palabras (sin distinguir mayúsculas ni tildes) y por etiqueta.
+- **Sin pisar cambios:** si un agente agrega algo mientras editas, el editor lo avisa y al guardar eliges qué versión queda.
+- **Borrar:** mueve el archivo a `data/notes/.papelera/`.
+- **API:** `GET/POST /api/notes`, `GET/PUT/DELETE /api/notes/{id}` y `POST /api/notes/{id}/append`, con el aviso `notes` en `/ws/events`.
 
 ---
 
@@ -324,7 +341,8 @@ remote-pc/
 │   │   ├── config/             # Carga y resolución central de datos (data/)
 │   │   ├── git/                # Helpers de Git (status, diff, branch, log)
 │   │   ├── installer/          # Registro de Windows y symlinks Unix (~/.local/bin)
-│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (23 herramientas base)
+│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (27 herramientas base)
+│   │   ├── notes/              # Notas personales en Markdown (tips, comandos, lecciones)
 │   │   ├── obsidian/           # Búsqueda y lectura de Vaults de Obsidian
 │   │   ├── project/            # Proyectos: fases, tareas, dependencias, esperas y enlace con bubbles
 │   │   ├── pty/                # ConPTY (Windows) & POSIX PTY (macOS/Linux)

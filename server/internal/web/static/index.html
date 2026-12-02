@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="css/projects.css?v=1.2.0">
     <link rel="stylesheet" href="css/github.css?v=1.0.0">
     <link rel="stylesheet" href="css/taskdoc.css?v=1.0.0">
+    <link rel="stylesheet" href="css/notes.css?v=1.0.0">
     <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
@@ -76,6 +77,11 @@
                 <!-- Projects: phases, dependencies and tasks ready to start (badge = ready tasks) -->
                 <button class="btn btn-sm projects-btn" id="header-projects-btn" onclick="toggleProjectsPanel()" title="Proyectos: fases, dependencias y tareas listas para empezar" style="display: inline-flex;">
                     🗂️ Proyectos <span class="projects-badge" id="header-projects-badge" hidden>0</span>
+                </button>
+
+                <!-- Personal notes: tips, commands and lessons (agents write them with save_note / append_note) -->
+                <button class="btn btn-sm" id="header-notes-btn" onclick="openNotesView()" title="Notas: tips, comandos y lecciones guardados (también por los agentes)">
+                    💡 Notas
                 </button>
 
                 <!-- ClickUp inbox (visible while the ClickUp plugin is on) -->
@@ -379,6 +385,9 @@
                     <button class="tab-btn" id="tab-btn-calendar" onclick="switchWorkspaceTab('calendar')">
                         📅 Calendario &amp; Handoffs
                     </button>
+                    <button class="tab-btn" id="tab-btn-notes" onclick="switchWorkspaceTab('notes')" title="Notas personales: tips, comandos y lecciones (los agentes escriben aquí con save_note / append_note)">
+                        💡 Notas
+                    </button>
                 </div>
 
                 <!-- Tab Content Container -->
@@ -611,6 +620,37 @@
                         <div class="taskdoc-layout">
                             <div class="taskdoc-main" id="taskdoc-main"></div>
                             <aside class="taskdoc-side" id="taskdoc-side"></aside>
+                        </div>
+                    </div>
+
+                    <!-- TAB: NOTAS PERSONALES (tips, comandos, lecciones) -->
+                    <div class="tab-pane" id="tab-pane-notes">
+                        <div class="notes-layout">
+                            <div class="notes-sidebar">
+                                <div class="notes-sidebar-head">
+                                    <span class="notes-sidebar-title">💡 Notas</span>
+                                    <button type="button" class="btn btn-sm btn-ghost notes-close" data-notes-action="close" title="Cerrar las notas">✕ Cerrar</button>
+                                </div>
+                                <div class="notes-search-box">
+                                    <div class="notes-search-row">
+                                        <input type="search" id="notes-search-input" class="notes-input" placeholder="Buscar en las notas..." autocomplete="off">
+                                        <button type="button" class="btn btn-primary btn-sm" data-notes-action="new" title="Nueva nota">＋ Nueva</button>
+                                    </div>
+                                    <div class="notes-tags" id="notes-tags" hidden></div>
+                                </div>
+                                <div class="notes-list" id="notes-list"></div>
+                                <div class="notes-footer" id="notes-footer"></div>
+                            </div>
+                            <div class="notes-main">
+                                <div class="taskdoc-toolbar">
+                                    <div class="taskdoc-toolbar-left">
+                                        <span class="taskdoc-title" id="notes-current-title">💡 Notas</span>
+                                        <span class="taskdoc-meta" id="notes-current-meta"></span>
+                                    </div>
+                                    <div class="taskdoc-actions" id="notes-actions"></div>
+                                </div>
+                                <div class="notes-body" id="notes-body"></div>
+                            </div>
                         </div>
                     </div>
 
@@ -2182,7 +2222,7 @@
     <!-- Application Modular Scripts -->
     <script src="js/state.js?v=2.5.1"></script>
     <script src="js/terminal.js?v=2.5.1"></script>
-    <script src="js/workspaces.js?v=2.8.1"></script>
+    <script src="js/workspaces.js?v=2.8.2"></script>
     <script src="js/actions.js?v=2.4.1"></script>
     <script src="js/views.js?v=2.5.0"></script>
     <script src="js/calendar.js?v=2.6.2"></script>
@@ -2191,10 +2231,11 @@
     <script src="js/project-sidebar.js?v=1.1.0"></script>
     <script src="js/github.js?v=1.0.0"></script>
     <script src="js/taskdoc.js?v=1.0.0"></script>
-    <script src="js/palette.js?v=2.4.4"></script>
+    <script src="js/notes.js?v=1.0.0"></script>
+    <script src="js/palette.js?v=2.4.5"></script>
     <script src="js/system.js?v=2.6.0"></script>
     <script src="js/plugins.js?v=2.6.3"></script>
     <script src="js/sidebar-resize.js?v=1.0.0"></script>
-    <script src="js/app.js?v=2.7.2"></script>
+    <script src="js/app.js?v=2.7.3"></script>
 </body>
 </html>

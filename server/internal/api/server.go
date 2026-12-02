@@ -27,6 +27,7 @@ import (
 	"orbit/internal/doctor"
 	"orbit/internal/git"
 	"orbit/internal/githubprs"
+	"orbit/internal/notes"
 	"orbit/internal/obsidian"
 	"orbit/internal/plugin"
 	"orbit/internal/project"
@@ -64,6 +65,8 @@ type Server struct {
 	projectStarts sync.Map // "<project>/<task key>" while its bubble is being created
 	githubStore  *githubprs.Store
 	githubPoller *githubprs.Poller
+
+	notesMgr *notes.Manager
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -84,6 +87,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 	clickupStore, clickupPoller := newClickUpPoller(dataDir, pluginMgr, calendarMgr, events)
 	projectMgr := newProjectManager(dataDir, events)
 	githubStore, githubPoller := newGitHubPRPoller(dataDir, pluginMgr, bubbleMgr, events)
+	notesMgr := newNotesManager(dataDir, events)
 
 	return &Server{
 		cfg:           cfg,
@@ -101,6 +105,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		projectMgr:    projectMgr,
 		githubStore:   githubStore,
 		githubPoller:  githubPoller,
+		notesMgr:      notesMgr,
 	}
 }
 
@@ -205,6 +210,14 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/projects/{id}/tasks/{key}", s.withAuth(s.handlePatchProjectTask))
 	mux.HandleFunc("POST /api/projects/{id}/sync", s.withAuth(s.handleSyncProject))
 	mux.HandleFunc("POST /api/projects/{id}/tasks/{key}/bubble", s.withAuth(s.handleStartProjectTask))
+
+	// Personal notes ("💡 Notas" tab, MCP note tools)
+	mux.HandleFunc("GET /api/notes", s.withAuth(s.handleListNotes))
+	mux.HandleFunc("POST /api/notes", s.withAuth(s.handleCreateNote))
+	mux.HandleFunc("GET /api/notes/{id}", s.withAuth(s.handleGetNote))
+	mux.HandleFunc("PUT /api/notes/{id}", s.withAuth(s.handleUpdateNote))
+	mux.HandleFunc("DELETE /api/notes/{id}", s.withAuth(s.handleDeleteNote))
+	mux.HandleFunc("POST /api/notes/{id}/append", s.withAuth(s.handleAppendNote))
 	// GitHub PRs per bubble (plugin "github_prs")
 	mux.HandleFunc("GET /api/github/prs", s.withAuth(s.handleGitHubPRs))
 	mux.HandleFunc("POST /api/github/prs/refresh", s.withAuth(s.handleGitHubPRsRefresh))

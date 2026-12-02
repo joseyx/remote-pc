@@ -53,6 +53,7 @@ function buildCmdPaletteItems() {
         { cat: 'Vistas', title: 'Ir a Terminales', desc: 'Panel interactivo de terminales', icon: '>_', shortcut: '', action: () => { switchWorkspaceTab('terminal'); closeCommandPalette(); } },
         { cat: 'Vistas', title: 'Ir a Live Preview', desc: 'Visualizador embebido de la app local', icon: '🌐', shortcut: '', action: () => { switchWorkspaceTab('preview'); closeCommandPalette(); } },
         { cat: 'Vistas', title: 'Ir a Git & Diff', desc: 'Revisión de archivos modificados y commits', icon: '🔀', shortcut: '', action: () => { switchWorkspaceTab('git'); closeCommandPalette(); } },
+        { cat: 'Vistas', title: 'Ir a Notas', desc: 'Tips, comandos y lecciones guardados (también por los agentes)', icon: '💡', shortcut: '', action: () => { closeCommandPalette(); openNotesView(); } },
         { cat: 'Vistas', title: 'Ir a Obsidian Runbooks', desc: 'Notas de arquitectura y runbooks', icon: '📓', shortcut: '', action: () => { switchWorkspaceTab('obsidian'); closeCommandPalette(); } }
     );
 
