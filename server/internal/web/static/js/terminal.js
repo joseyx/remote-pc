@@ -385,6 +385,16 @@ async function updateBubbleSessionsUI() {
 
         const termEmbed = document.getElementById('terminal-embed');
         if (termEmbed) {
+            const allowClaude = typeof isAgentAllowedForBubble === 'function' ? isAgentAllowedForBubble(currentBubble, 'claude') : true;
+            const allowAgy = typeof isAgentAllowedForBubble === 'function' ? isAgentAllowedForBubble(currentBubble, 'agy') : true;
+            let emptyDesc = 'Inicia una terminal Shell para trabajar de inmediato en esta tarea.';
+            if (allowClaude && allowAgy) {
+                emptyDesc = 'Inicia Claude Code, Antigravity CLI o una terminal Shell para trabajar de inmediato en esta tarea.';
+            } else if (allowClaude) {
+                emptyDesc = 'Inicia Claude Code o una terminal Shell para trabajar de inmediato en esta tarea.';
+            } else if (allowAgy) {
+                emptyDesc = 'Inicia Antigravity CLI o una terminal Shell para trabajar de inmediato en esta tarea.';
+            }
             termEmbed.innerHTML = `
                 <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-dim); text-align: center; padding: 24px;">
                     <div style="font-size: 38px; margin-bottom: 12px; opacity: 0.5;">🐚</div>
@@ -392,16 +402,20 @@ async function updateBubbleSessionsUI() {
                         No hay terminales activas en "${escapeHtml(currentBubble.name)}"
                     </div>
                     <div style="font-size: 12px; color: var(--text-dim); margin-bottom: 16px; max-width: 360px;">
-                        Inicia Claude Code o una terminal Shell para trabajar de inmediato en esta tarea.
+                        ${emptyDesc}
                     </div>
-                    <div style="display: flex; gap: 8px;">
-                        <button class="btn btn-primary btn-sm" onclick="spawnClaudeInBubble()">
-                            🤖 + Claude Code
-                        </button>
-                        <button class="btn btn-sm" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); border-color: #a78bfa; color: white;" onclick="spawnAgyInBubble()">
-                            🚀 + Antigravity CLI
-                        </button>
-                        <button class="btn btn-sm" onclick="spawnShellInBubble()">
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
+                        ${allowClaude ? `
+                            <button class="btn btn-primary btn-sm" onclick="spawnClaudeInBubble()">
+                                🤖 + Claude Code
+                            </button>
+                        ` : ''}
+                        ${allowAgy ? `
+                            <button class="btn btn-sm" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); border-color: #a78bfa; color: white;" onclick="spawnAgyInBubble()">
+                                🚀 + Antigravity CLI
+                            </button>
+                        ` : ''}
+                        <button class="btn ${!allowClaude && !allowAgy ? 'btn-primary ' : ''}btn-sm" onclick="spawnShellInBubble()">
                             🐚 + Shell
                         </button>
                     </div>

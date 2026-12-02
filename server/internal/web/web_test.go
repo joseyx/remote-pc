@@ -452,3 +452,65 @@ func TestUpdateCheckLivesInTheSystemMenu(t *testing.T) {
 		t.Error("layout.css should style the update dot (hidden by default) and the NUEVA badge")
 	}
 }
+
+// Per-workspace AI agents configuration must be wired across the workspace modal, toolbar buttons,
+// empty terminal state, launchers, command palette, and handoff modal.
+func TestWorkspaceAgentsAreWired(t *testing.T) {
+	read := func(name string) string { return readStatic(t, name) }
+	index := read("index.html")
+	for _, want := range []string{
+		`id="btn-spawn-claude"`,
+		`id="btn-spawn-agy"`,
+		`id="ws-input-agent-claude"`,
+		`id="ws-input-agent-agy"`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html should contain %q", want)
+		}
+	}
+
+	ws := read("js/workspaces.js")
+	for _, want := range []string{
+		"function getWorkspaceAllowedAgents(",
+		"function isAgentAllowedForBubble(",
+		"function getDefaultAgentForBubble(",
+		"function renderWorkspaceAgentsBadgesHtml(",
+		"btn-spawn-claude",
+		"btn-spawn-agy",
+		"allowedAgents: allowedAgents",
+	} {
+		if !strings.Contains(ws, want) {
+			t.Errorf("workspaces.js should contain %q", want)
+		}
+	}
+
+	actions := read("js/actions.js")
+	for _, want := range []string{
+		"isAgentAllowedForBubble(currentBubble, 'claude')",
+		"isAgentAllowedForBubble(currentBubble, 'agy')",
+	} {
+		if !strings.Contains(actions, want) {
+			t.Errorf("actions.js should contain %q", want)
+		}
+	}
+
+	term := read("js/terminal.js")
+	for _, want := range []string{
+		"isAgentAllowedForBubble(currentBubble, 'claude')",
+		"isAgentAllowedForBubble(currentBubble, 'agy')",
+	} {
+		if !strings.Contains(term, want) {
+			t.Errorf("terminal.js should contain %q", want)
+		}
+	}
+
+	palette := read("js/palette.js")
+	for _, want := range []string{
+		"allowClaudePalette",
+		"allowAgyPalette",
+	} {
+		if !strings.Contains(palette, want) {
+			t.Errorf("palette.js should contain %q", want)
+		}
+	}
+}

@@ -133,7 +133,7 @@ var ProjectTools = []Tool{
 				"project_id":    map[string]interface{}{"type": "string", "description": "ID del proyecto."},
 				"key":           map[string]interface{}{"type": "string", "description": "Clave de la tarea (o su external_id)."},
 				"spawn_session": map[string]interface{}{"type": "boolean", "description": "Abrir una terminal en la nueva bubble (por defecto true)."},
-				"session_role":  map[string]interface{}{"type": "string", "enum": []string{"claude", "shell"}, "description": "'claude' inicia Claude Code; 'shell' (por defecto) una terminal limpia."},
+				"session_role":  map[string]interface{}{"type": "string", "enum": []string{"claude", "agy", "agent", "shell"}, "description": "'agent' inicia el agente IA permitido por defecto del workspace; 'claude' o 'agy' el agente indicado si está habilitado; 'shell' (por defecto) una terminal limpia."},
 				"use_slim":      map[string]interface{}{"type": "boolean", "description": "Solo para workspaces que clonan una base de datos semilla: usar la semilla ligera (por defecto true)."},
 			},
 			"required": []string{"project_id", "key"},
