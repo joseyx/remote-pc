@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"orbit/internal/bubble"
 	"orbit/internal/project"
 )
 
@@ -269,7 +270,12 @@ func handleStartProjectTask(args map[string]interface{}) (string, error) {
 	}
 	if meta, ok := bb["metadata"].(map[string]interface{}); ok {
 		if sID, ok := meta["session_id"].(string); ok && sID != "" {
-			lines = append(lines, "- **Terminal abierta en Orbit:** "+mdCode(sID))
+			sRole, _ := meta["session_role"].(string)
+			if sRole != "" && sRole != "shell" {
+				lines = append(lines, fmt.Sprintf("- **Terminal abierta en Orbit:** %s (%s)", bubble.AgentDisplayName(sRole), mdCode(sID)))
+			} else {
+				lines = append(lines, "- **Terminal abierta en Orbit:** "+mdCode(sID))
+			}
 		}
 	}
 	return strings.Join(lines, "\n"), nil

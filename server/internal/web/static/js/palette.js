@@ -85,13 +85,37 @@ function buildCmdPaletteItems() {
     );
 
     // 4. Terminal & Shell actions
+    let allowClaudePalette = true;
+    let allowAgyPalette = true;
+    if (typeof currentBubble !== 'undefined' && currentBubble && typeof isAgentAllowedForBubble === 'function') {
+        allowClaudePalette = isAgentAllowedForBubble(currentBubble, 'claude');
+        allowAgyPalette = isAgentAllowedForBubble(currentBubble, 'agy');
+    } else if (typeof activeFilter !== 'undefined' && activeFilter && activeFilter !== 'all' && typeof allWorkspaces !== 'undefined' && typeof getWorkspaceAllowedAgents === 'function') {
+        const activeWs = allWorkspaces.find(w => w.id === activeFilter)
+            || allWorkspaces.find(w => w.type === activeFilter);
+        if (activeWs) {
+            const allowed = getWorkspaceAllowedAgents(activeWs);
+            allowClaudePalette = allowed.includes('claude');
+            allowAgyPalette = allowed.includes('agy');
+        }
+    }
     cmdPaletteItems.push(
         { cat: 'Terminal', title: 'Buscar en Buffer de Terminal', desc: 'Resalta texto en la pantalla actual', icon: '🔍', shortcut: 'Ctrl+F', action: () => { closeCommandPalette(); openTerminalSearch(); } },
         { cat: 'Terminal', title: 'Dividir Horizontalmente', desc: 'Panel lado a lado', icon: '🪟', shortcut: '', action: () => { closeCommandPalette(); triggerSplit('horizontal'); } },
         { cat: 'Terminal', title: 'Dividir Verticalmente', desc: 'Panel arriba y abajo', icon: '🪜', shortcut: '', action: () => { closeCommandPalette(); triggerSplit('vertical'); } },
-        { cat: 'Terminal', title: 'Unir / Cerrar Split', desc: 'Volver a terminal única', icon: '🔄', shortcut: '', action: () => { closeCommandPalette(); closeSplit(); } },
-        { cat: 'Terminal', title: 'Lanzar Claude Code', desc: 'Nueva sesión de Claude', icon: '🤖', shortcut: '', action: () => { closeCommandPalette(); spawnClaudeInBubble(); } },
-        { cat: 'Terminal', title: 'Lanzar Antigravity CLI', desc: 'Nueva sesión de Google Antigravity (agy)', icon: '🚀', shortcut: '', action: () => { closeCommandPalette(); spawnAgyInBubble(); } },
+        { cat: 'Terminal', title: 'Unir / Cerrar Split', desc: 'Volver a terminal única', icon: '🔄', shortcut: '', action: () => { closeCommandPalette(); closeSplit(); } }
+    );
+    if (allowClaudePalette) {
+        cmdPaletteItems.push(
+            { cat: 'Terminal', title: 'Lanzar Claude Code', desc: 'Nueva sesión de Claude', icon: '🤖', shortcut: '', action: () => { closeCommandPalette(); spawnClaudeInBubble(); } }
+        );
+    }
+    if (allowAgyPalette) {
+        cmdPaletteItems.push(
+            { cat: 'Terminal', title: 'Lanzar Antigravity CLI', desc: 'Nueva sesión de Google Antigravity (agy)', icon: '🚀', shortcut: '', action: () => { closeCommandPalette(); spawnAgyInBubble(); } }
+        );
+    }
+    cmdPaletteItems.push(
         { cat: 'Terminal', title: 'Lanzar Shell', desc: 'Nueva sesión PowerShell/Bash', icon: '🐚', shortcut: '', action: () => { closeCommandPalette(); spawnShellInBubble(); } },
         { cat: 'Terminal', title: 'Limpiar Buffer', desc: 'Clear pantalla', icon: '🧹', shortcut: '', action: () => { closeCommandPalette(); clearActiveTerminal(); } },
         { cat: 'Workspaces', title: 'Ver Calendario & Handoffs', desc: 'Diario de trabajo y pendientes del día', icon: '📅', shortcut: '', action: () => { closeCommandPalette(); switchWorkspaceTab('calendar'); } },

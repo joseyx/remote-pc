@@ -831,11 +831,16 @@ function openHandoffModalForActive() {
         }
     }
 
+    const agentSelect = document.getElementById('handoff-agent-select');
+    if (agentSelect && currentBubble && typeof getDefaultAgentForBubble === 'function') {
+        agentSelect.value = getDefaultAgentForBubble(currentBubble);
+    }
+
     const modal = document.getElementById('modal-handoff');
     if (modal) modal.classList.add('open');
 
     // Automatically generate and pre-fill draft from Git and agent terminal
-    const targetBubbleId = (currentBubble && currentBubble.id) || (bubbleSelect ? bubbleSelect.value : '');
+    const targetBubbleId = (currentBubble && currentBubble.id) || (selectEl ? selectEl.value : '');
     if (targetBubbleId) {
         autoFillHandoffDraft(targetBubbleId);
     }

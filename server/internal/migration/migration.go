@@ -331,15 +331,16 @@ func migrateWorkspaces(targetDir string, s *MigrationSummary) error {
 		)
 		if aditumPath != "" {
 			ws := bubble.WorkspaceInfo{
-				ID:          "aditum",
-				Name:        "Aditum",
-				Type:        bubble.WorkspaceAditum,
-				BasePath:    aditumPath,
-				VaultAlias:  "aditum",
-				DefaultBase: "development",
-				DefaultPort: 8080,
-				DevCommand:  "./scripts/start-backend.sh",
-				Description: "Java / Spring Boot + MySQL 8.0 local + Liquibase",
+				ID:            "aditum",
+				Name:          "Aditum",
+				Type:          bubble.WorkspaceAditum,
+				BasePath:      aditumPath,
+				VaultAlias:    "aditum",
+				DefaultBase:   "development",
+				DefaultPort:   8080,
+				DevCommand:    "./scripts/start-backend.sh",
+				Description:   "Java / Spring Boot + MySQL 8.0 local + Liquibase",
+				AllowedAgents: []string{bubble.AgentClaude},
 			}
 			wsMap["aditum"] = ws
 			s.WorkspacesAdded = append(s.WorkspacesAdded, "Aditum")
@@ -355,15 +356,16 @@ func migrateWorkspaces(targetDir string, s *MigrationSummary) error {
 		)
 		if brifPath != "" {
 			ws := bubble.WorkspaceInfo{
-				ID:          "brif",
-				Name:        "Brif",
-				Type:        bubble.WorkspaceBrif,
-				BasePath:    brifPath,
-				VaultAlias:  "brif",
-				DefaultBase: "develop",
-				DefaultPort: 8000,
-				DevCommand:  "python manage.py runserver 0.0.0.0:8000",
-				Description: "Django + Scrapy + Celery + GitLab (monorepo y worktrees)",
+				ID:            "brif",
+				Name:          "Brif",
+				Type:          bubble.WorkspaceBrif,
+				BasePath:      brifPath,
+				VaultAlias:    "brif",
+				DefaultBase:   "develop",
+				DefaultPort:   8000,
+				DevCommand:    "python manage.py runserver 0.0.0.0:8000",
+				Description:   "Django + Scrapy + Celery + GitLab (monorepo y worktrees)",
+				AllowedAgents: []string{bubble.AgentAgy},
 			}
 			wsMap["brif"] = ws
 			s.WorkspacesAdded = append(s.WorkspacesAdded, "Brif")
@@ -379,13 +381,14 @@ func migrateWorkspaces(targetDir string, s *MigrationSummary) error {
 		)
 		if genPath != "" {
 			ws := bubble.WorkspaceInfo{
-				ID:          "general",
-				Name:        "General",
-				Type:        bubble.WorkspaceGeneral,
-				BasePath:    genPath,
-				VaultAlias:  "aditum",
-				DefaultBase: "main",
-				Description: "Herramientas y proyectos generales",
+				ID:            "general",
+				Name:          "General",
+				Type:          bubble.WorkspaceGeneral,
+				BasePath:      genPath,
+				VaultAlias:    "aditum",
+				DefaultBase:   "main",
+				Description:   "Herramientas y proyectos generales",
+				AllowedAgents: []string{bubble.AgentClaude, bubble.AgentAgy},
 			}
 			wsMap["general"] = ws
 			s.WorkspacesAdded = append(s.WorkspacesAdded, "General")

@@ -232,8 +232,8 @@ var Tools = []Tool{
 	},
 	{
 		Name: "list_workspaces",
-		Description: "Lista todos los proyectos y workspaces registrados en Orbit (ID, nombre, ruta base, ramas por defecto y descripción). " +
-			"Úsalo para saber qué proyectos están disponibles antes de crear un nuevo worktree.",
+		Description: "Lista todos los proyectos y workspaces registrados en Orbit (ID, nombre, ruta base, ramas por defecto, agentes IA permitidos y descripción). " +
+			"Úsalo para saber qué proyectos y agentes están disponibles antes de crear un nuevo worktree.",
 		InputSchema: map[string]interface{}{
 			"type":       "object",
 			"properties": map[string]interface{}{},
@@ -242,7 +242,7 @@ var Tools = []Tool{
 	{
 		Name: "create_workspace_bubble",
 		Description: "Crea un nuevo workspace bubble y entorno de trabajo (git worktree aislado, branch y configuración) " +
-			"con soporte para asignación de prioridad (P0/P1), contexto de tarea (TASK.md) y apertura automática de sesión de terminal en Orbit (Claude Code o PowerShell).",
+			"con soporte para asignación de prioridad (P0/P1), contexto de tarea (TASK.md) y apertura automática de sesión de terminal en Orbit (Claude Code, Antigravity CLI o PowerShell según los agentes permitidos del workspace).",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -285,8 +285,8 @@ var Tools = []Tool{
 				},
 				"session_role": map[string]interface{}{
 					"type":        "string",
-					"enum":        []string{"claude", "shell"},
-					"description": "Tipo de sesión en Orbit: 'claude' para iniciar Claude Code interactivo de inmediato (usar si el usuario pide poner a Claude o a un agente a trabajar), o 'shell' para abrir PowerShell limpia. Por defecto 'shell'.",
+					"enum":        []string{"claude", "agy", "agent", "shell"},
+					"description": "Tipo de sesión en Orbit: 'agent' inicia el agente IA permitido por defecto en el workspace, 'claude' inicia Claude Code, 'agy' inicia Antigravity CLI (si está habilitado en el workspace), o 'shell' para abrir PowerShell limpia. Por defecto 'shell'.",
 				},
 				"base_branch": map[string]interface{}{
 					"type":        "string",
@@ -1035,12 +1035,36 @@ func handleListWorkspaces(args map[string]interface{}) (string, error) {
 		if defaultBase != "" {
 			lines = append(lines, fmt.Sprintf("  - Rama base: `%s`", defaultBase))
 		}
+		lines = append(lines, fmt.Sprintf("  - Agentes IA: %s", formatWorkspaceAgents(ws["allowedAgents"])))
 		if desc != "" {
 			lines = append(lines, fmt.Sprintf("  - Detalle: %s", desc))
 		}
 	}
 
 	return strings.Join(lines, "\n"), nil
+}
+
+func formatWorkspaceAgents(raw interface{}) string {
+	if raw == nil {
+		return "Claude Code, Antigravity CLI"
+	}
+	arr, ok := raw.([]interface{})
+	if !ok {
+		return "Claude Code, Antigravity CLI"
+	}
+	if len(arr) == 0 {
+		return "Ninguno (solo shell)"
+	}
+	names := make([]string, 0, len(arr))
+	for _, item := range arr {
+		if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+			names = append(names, bubble.AgentDisplayName(s))
+		}
+	}
+	if len(names) == 0 {
+		return "Ninguno (solo shell)"
+	}
+	return strings.Join(names, ", ")
 }
 
 func handleGetBubbleContext(args map[string]interface{}) (string, error) {
@@ -1286,8 +1310,8 @@ func handleCreateWorkspaceBubble(args map[string]interface{}) (string, error) {
 		if sID, ok := meta["session_id"].(string); ok && sID != "" {
 			sRole, _ := meta["session_role"].(string)
 			terminalLabel := "PowerShell"
-			if sRole == "claude" {
-				terminalLabel = "Claude Code"
+			if bubble.IsKnownAgent(sRole) {
+				terminalLabel = bubble.AgentDisplayName(sRole)
 			}
 			lines = append(lines, fmt.Sprintf("- **Terminal activa en Orbit:** %s (ID: `%s`)", terminalLabel, sID))
 		}

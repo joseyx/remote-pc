@@ -118,3 +118,21 @@ func TestPluginDynamicTools(t *testing.T) {
 		t.Fatalf("expected the %d base tools without plugin, got %d", len(Tools), len(tools))
 	}
 }
+
+func TestFormatWorkspaceAgents(t *testing.T) {
+	if got := formatWorkspaceAgents(nil); got != "Claude Code, Antigravity CLI" {
+		t.Fatalf("nil: got %q", got)
+	}
+	if got := formatWorkspaceAgents([]interface{}{}); got != "Ninguno (solo shell)" {
+		t.Fatalf("empty: got %q", got)
+	}
+	if got := formatWorkspaceAgents([]interface{}{"claude"}); got != "Claude Code" {
+		t.Fatalf("claude: got %q", got)
+	}
+	if got := formatWorkspaceAgents([]interface{}{"agy"}); got != "Antigravity CLI" {
+		t.Fatalf("agy: got %q", got)
+	}
+	if got := formatWorkspaceAgents([]interface{}{"claude", "agy"}); got != "Claude Code, Antigravity CLI" {
+		t.Fatalf("both: got %q", got)
+	}
+}

@@ -19,9 +19,59 @@ async function fetchWorkspaces({ onlyIfChanged = false } = {}) {
         lastWorkspacesJson = json;
         allWorkspaces = JSON.parse(json);
         renderWorkspaceTabs();
+        if (currentBubble) {
+            updateBubbleHeaderUI();
+            if (typeof updateBubbleSessionsUI === 'function' && getBubbleSessions(currentBubble).length === 0) {
+                updateBubbleSessionsUI();
+            }
+        }
+        const wsModal = document.getElementById('modal-workspaces');
+        if (wsModal && wsModal.classList.contains('open')) {
+            renderWorkspacesListInModal();
+        }
     } catch (e) {
         console.error("Error al obtener workspaces:", e);
     }
+}
+
+function getWorkspaceAllowedAgents(ws) {
+    if (!ws || !Array.isArray(ws.allowedAgents)) {
+        return ['claude', 'agy'];
+    }
+    return ws.allowedAgents;
+}
+
+function getWorkspaceForBubble(b) {
+    if (!b || !Array.isArray(allWorkspaces)) return null;
+    return allWorkspaces.find(w => w.id === b.workspace)
+        || allWorkspaces.find(w => w.type === b.workspace)
+        || null;
+}
+
+function isAgentAllowedForBubble(b, agent) {
+    if (!b) return true;
+    return getWorkspaceAllowedAgents(getWorkspaceForBubble(b)).includes(agent);
+}
+
+function getDefaultAgentForBubble(b) {
+    const allowed = getWorkspaceAllowedAgents(getWorkspaceForBubble(b));
+    return allowed.length > 0 ? allowed[0] : 'developer';
+}
+
+function renderWorkspaceAgentsBadgesHtml(ws) {
+    const allowed = getWorkspaceAllowedAgents(ws);
+    if (allowed.length === 0) {
+        return `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: var(--bg-base); border: 1px solid var(--border-subtle); color: var(--text-dim);" title="Solo terminal Shell">🐚 Solo Shell</span>`;
+    }
+    return allowed.map(a => {
+        if (a === 'claude') {
+            return `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.35); color: var(--text-main);" title="Claude Code habilitado">🤖 Claude</span>`;
+        }
+        if (a === 'agy') {
+            return `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(124, 58, 237, 0.18); border: 1px solid rgba(167, 139, 250, 0.4); color: var(--text-main);" title="Antigravity CLI habilitado">🚀 AGY</span>`;
+        }
+        return '';
+    }).join('');
 }
 
 function getWorkspaceIconSvg(ws) {
@@ -270,6 +320,7 @@ function renderBubbleCardHtml(b) {
     const bSessions = getBubbleSessions(b);
     const hasTerms = bSessions.length > 0;
     const claudeCount = bSessions.filter(s => s.role === 'claude').length;
+    const agyCount = bSessions.filter(s => s.role === 'agy').length;
     const pInfo = getPriorityInfo(b.priority);
     const sInfo = getTaskStatusInfo(b.taskStatus);
     const isCustom = bubbleDragEnabled();
@@ -310,7 +361,7 @@ function renderBubbleCardHtml(b) {
                 <div class="bubble-card-meta-right">
                     ${hasTerms ? `
                         <span class="badge-term-active" title="${bSessions.length} terminal(es) abierta(s)">
-                            💻 ${bSessions.length}${claudeCount > 0 ? ` 🤖${claudeCount}` : ''}
+                            💻 ${bSessions.length}${claudeCount > 0 ? ` 🤖${claudeCount}` : ''}${agyCount > 0 ? ` 🚀${agyCount}` : ''}
                         </span>
                     ` : ''}
                     <span class="bubble-card-branch" title="${escapeHtml(b.branch)}">${escapeHtml(b.branch)}</span>
@@ -763,6 +814,15 @@ function updateBubbleHeaderUI() {
     const celeryDropdown = document.getElementById('brif-celery-dropdown');
     if (celeryDropdown) {
         celeryDropdown.style.display = (currentBubble.workspace === 'brif') ? 'block' : 'none';
+    }
+
+    const btnClaude = document.getElementById('btn-spawn-claude');
+    if (btnClaude) {
+        btnClaude.style.display = isAgentAllowedForBubble(currentBubble, 'claude') ? '' : 'none';
+    }
+    const btnAgy = document.getElementById('btn-spawn-agy');
+    if (btnAgy) {
+        btnAgy.style.display = isAgentAllowedForBubble(currentBubble, 'agy') ? '' : 'none';
     }
     updateQuickActionsUI();
 }
@@ -1405,10 +1465,11 @@ function renderWorkspacesListInModal() {
         return `
             <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
                 <div style="flex: 1; min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <strong style="color: var(--text-main); font-size: 13px;">${escapeHtml(ws.name)}</strong>
                         <span class="badge-ws ${escapeHtml(ws.id)}" style="font-size: 10px; padding: 1px 6px;">${escapeHtml(ws.id)}</span>
                         ${ws.defaultPort ? `<span style="font-size: 11px; color: var(--accent); font-weight: 600;">:${escapeHtml(String(ws.defaultPort))}</span>` : ''}
+                        ${renderWorkspaceAgentsBadgesHtml(ws)}
                     </div>
                     <div style="font-size: 11px; color: var(--text-muted); font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px;" title="${escapeHtml(ws.basePath)}">
                         📁 ${escapeHtml(ws.basePath)}
@@ -1443,6 +1504,10 @@ function resetWorkspaceForm() {
     document.getElementById('ws-input-port').value = '';
     document.getElementById('ws-input-cmd').value = '';
     document.getElementById('ws-input-desc').value = '';
+    const cbClaude = document.getElementById('ws-input-agent-claude');
+    const cbAgy = document.getElementById('ws-input-agent-agy');
+    if (cbClaude) cbClaude.checked = true;
+    if (cbAgy) cbAgy.checked = true;
     document.getElementById('ws-cancel-edit-btn').style.display = 'none';
     document.getElementById('ws-save-btn').textContent = '💾 Guardar Workspace';
 }
@@ -1461,6 +1526,11 @@ function editWorkspace(id) {
     document.getElementById('ws-input-port').value = ws.defaultPort || '';
     document.getElementById('ws-input-cmd').value = ws.devCommand || '';
     document.getElementById('ws-input-desc').value = ws.description || '';
+    const allowedAgents = getWorkspaceAllowedAgents(ws);
+    const cbClaude = document.getElementById('ws-input-agent-claude');
+    const cbAgy = document.getElementById('ws-input-agent-agy');
+    if (cbClaude) cbClaude.checked = allowedAgents.includes('claude');
+    if (cbAgy) cbAgy.checked = allowedAgents.includes('agy');
     document.getElementById('ws-cancel-edit-btn').style.display = 'inline-block';
     document.getElementById('ws-save-btn').textContent = '💾 Actualizar Workspace';
 
@@ -1477,6 +1547,9 @@ async function saveWorkspaceFromForm() {
     const defaultPort = parseInt(document.getElementById('ws-input-port').value) || 0;
     const devCommand = document.getElementById('ws-input-cmd').value.trim();
     const description = document.getElementById('ws-input-desc').value.trim();
+    const allowedAgents = [];
+    if (document.getElementById('ws-input-agent-claude')?.checked) allowedAgents.push('claude');
+    if (document.getElementById('ws-input-agent-agy')?.checked) allowedAgents.push('agy');
 
     if (!name) {
         appAlert("Por favor ingresa un nombre para el workspace.", "Campo Requerido", "⚠️");
@@ -1496,7 +1569,8 @@ async function saveWorkspaceFromForm() {
         defaultBase: defaultBase,
         defaultPort: defaultPort,
         devCommand: devCommand,
-        description: description
+        description: description,
+        allowedAgents: allowedAgents
     };
 
     const token = serverInfo ? serverInfo.authToken : '';

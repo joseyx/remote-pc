@@ -43,16 +43,17 @@ type Bubble struct {
 }
 
 type WorkspaceInfo struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Type        WorkspaceType `json:"type"`
-	BasePath    string        `json:"basePath"`
-	VaultAlias  string        `json:"vaultAlias,omitempty"`
-	DefaultBase string        `json:"defaultBase,omitempty"`
-	Description string        `json:"description,omitempty"`
-	DevCommand  string        `json:"devCommand,omitempty"`
-	DefaultPort int           `json:"defaultPort,omitempty"`
-	RepoURL     string        `json:"repoUrl,omitempty"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Type          WorkspaceType `json:"type"`
+	BasePath      string        `json:"basePath"`
+	VaultAlias    string        `json:"vaultAlias,omitempty"`
+	DefaultBase   string        `json:"defaultBase,omitempty"`
+	Description   string        `json:"description,omitempty"`
+	DevCommand    string        `json:"devCommand,omitempty"`
+	DefaultPort   int           `json:"defaultPort,omitempty"`
+	RepoURL       string        `json:"repoUrl,omitempty"`
+	AllowedAgents []string      `json:"allowedAgents"`
 }
 
 type BranchInfo struct {
@@ -86,5 +87,5 @@ type CreateBubbleRequest struct {
 	TaskDescription string        `json:"taskDescription,omitempty"`
 	Requirements    []string      `json:"requirements,omitempty"`
 	SpawnSession    bool          `json:"spawnSession,omitempty"`
-	SessionRole     string        `json:"sessionRole,omitempty"` // "claude" or "shell"
+	SessionRole     string        `json:"sessionRole,omitempty"` // "claude", "agy", "agent", or "shell"
 }

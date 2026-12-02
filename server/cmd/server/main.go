@@ -28,7 +28,7 @@ import (
 	"orbit/internal/web"
 )
 
-var Version = "1.12.2"
+var Version = "1.13.0"
 
 func main() {
 	exePath, err := os.Executable()
