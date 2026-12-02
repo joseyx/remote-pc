@@ -858,6 +858,17 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		req.Role = "shell"
 	}
 
+	if req.BubbleID != "" {
+		if agent := bubble.DetectAgentFromSession(req.Role, req.Command); agent != "" {
+			if b, ok := s.bubbleMgr.GetBubble(req.BubbleID); ok && b != nil {
+				if ws, ok := s.bubbleMgr.LookupWorkspace(string(b.Workspace)); ok && !ws.IsAgentAllowed(agent) {
+					http.Error(w, ws.AgentNotAllowedError(agent).Error(), http.StatusForbidden)
+					return
+				}
+			}
+		}
+	}
+
 	sess, err := s.manager.CreateBubbleSession(req.Name, req.Cwd, req.Command, req.BubbleID, req.Role, req.Cols, req.Rows)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1136,6 +1147,16 @@ func (s *Server) handleCreateBubble(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
+	if req.SpawnSession {
+		if ws, ok := s.bubbleMgr.LookupWorkspace(string(req.Workspace)); ok {
+			resolvedRole, err := ws.ResolveSessionRole(req.SessionRole)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+			req.SessionRole = resolvedRole
+		}
+	}
 	b, err := s.bubbleMgr.CreateBubble(req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1151,19 +1172,29 @@ func (s *Server) handleCreateBubble(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(b)
 }
 
-// spawnBubbleSession opens a terminal in a new bubble ("claude" runs Claude Code, anything else the
+// spawnBubbleSession opens a terminal in a new bubble ("claude" runs Claude Code, "agy" runs
+// Antigravity CLI, "agent" resolves to the workspace's default AI agent, anything else runs the
 // default shell) and records it in the bubble's metadata.
 func (s *Server) spawnBubbleSession(b *bubble.Bubble, sessionRole string) {
 	if b == nil || b.Path == "" {
 		return
 	}
 	role := strings.ToLower(strings.TrimSpace(sessionRole))
-	if role == "" {
+	if ws, ok := s.bubbleMgr.LookupWorkspace(string(b.Workspace)); ok {
+		resolved, err := ws.ResolveSessionRole(role)
+		if err != nil {
+			return
+		}
+		role = resolved
+	} else if role == "" || role == bubble.AgentAuto {
 		role = "shell"
 	}
 	cmd := s.cfg.DefaultShell
-	if role == "claude" {
+	switch role {
+	case bubble.AgentClaude:
 		cmd = "claude"
+	case bubble.AgentAgy:
+		cmd = "agy"
 	}
 	sName := fmt.Sprintf("%s (%s)", b.Name, role)
 	sess, err := s.manager.CreateBubbleSession(sName, b.Path, cmd, b.ID, role, 120, 30)
@@ -1629,6 +1660,18 @@ func (s *Server) handleCalendarStandup(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(standup)
 }
 
+func (s *Server) defaultAgentForBubble(b *bubble.Bubble) string {
+	if b != nil {
+		if ws, ok := s.bubbleMgr.LookupWorkspace(string(b.Workspace)); ok {
+			if def := ws.DefaultAgent(); def != "" {
+				return def
+			}
+			return "developer"
+		}
+	}
+	return bubble.AgentClaude
+}
+
 func (s *Server) handleCalendarHandoffDraft(w http.ResponseWriter, r *http.Request) {
 	bubbleID := r.URL.Query().Get("bubbleId")
 	workDir := ""
@@ -1640,6 +1683,7 @@ func (s *Server) handleCalendarHandoffDraft(w http.ResponseWriter, r *http.Reque
 		if b, ok := s.bubbleMgr.GetBubble(bubbleID); ok && b != nil {
 			workDir = b.Path
 			bubbleName = b.Name
+			agentRole = s.defaultAgentForBubble(b)
 		}
 	} else {
 		// Pick first active running bubble
@@ -1649,7 +1693,11 @@ func (s *Server) handleCalendarHandoffDraft(w http.ResponseWriter, r *http.Reque
 					bubbleID = b.ID
 					workDir = b.Path
 					bubbleName = b.Name
-					agentRole = sess.Role
+					if sess.Role == "claude" || sess.Role == "agy" {
+						agentRole = sess.Role
+					} else {
+						agentRole = s.defaultAgentForBubble(b)
+					}
 					break
 				}
 			}
@@ -1703,6 +1751,7 @@ func (s *Server) handleCalendarHandoffAuto(w http.ResponseWriter, r *http.Reques
 		if b, ok := s.bubbleMgr.GetBubble(bubbleID); ok && b != nil {
 			workDir = b.Path
 			bubbleName = b.Name
+			agentRole = s.defaultAgentForBubble(b)
 		}
 	} else {
 		for _, sess := range s.manager.ListSessions() {
@@ -1711,7 +1760,11 @@ func (s *Server) handleCalendarHandoffAuto(w http.ResponseWriter, r *http.Reques
 					bubbleID = b.ID
 					workDir = b.Path
 					bubbleName = b.Name
-					agentRole = sess.Role
+					if sess.Role == "claude" || sess.Role == "agy" {
+						agentRole = sess.Role
+					} else {
+						agentRole = s.defaultAgentForBubble(b)
+					}
 					break
 				}
 			}

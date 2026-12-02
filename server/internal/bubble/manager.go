@@ -115,39 +115,42 @@ func (m *Manager) seedDefaultWorkspaces() {
 	// If Jose's personal Work directories exist, configure Aditum and Brif
 	if fi, err := os.Stat(`C:\Users\Jose\Documents\Work\Aditum`); err == nil && fi.IsDir() {
 		m.workspaces[WorkspaceAditum] = WorkspaceInfo{
-			ID:          "aditum",
-			Name:        "Aditum",
-			Type:        WorkspaceAditum,
-			BasePath:    `C:\Users\Jose\Documents\Work\Aditum`,
-			VaultAlias:  "aditum",
-			DefaultBase: "development",
-			Description: "Java / Spring Boot + MySQL 8.0 local (multi-schema) + Liquibase",
-			DefaultPort: 8080,
+			ID:            "aditum",
+			Name:          "Aditum",
+			Type:          WorkspaceAditum,
+			BasePath:      `C:\Users\Jose\Documents\Work\Aditum`,
+			VaultAlias:    "aditum",
+			DefaultBase:   "development",
+			Description:   "Java / Spring Boot + MySQL 8.0 local (multi-schema) + Liquibase",
+			DefaultPort:   8080,
+			AllowedAgents: []string{AgentClaude},
 		}
 	}
 
 	if fi, err := os.Stat(`C:\Users\Jose\Documents\Work\brif`); err == nil && fi.IsDir() {
 		m.workspaces[WorkspaceBrif] = WorkspaceInfo{
-			ID:          "brif",
-			Name:        "Brif",
-			Type:        WorkspaceBrif,
-			BasePath:    `C:\Users\Jose\Documents\Work\brif`,
-			VaultAlias:  "brif",
-			DefaultBase: "develop",
-			Description: "Django + Scrapy + Celery + GitLab (monorepo y worktrees)",
-			DefaultPort: 8000,
+			ID:            "brif",
+			Name:          "Brif",
+			Type:          WorkspaceBrif,
+			BasePath:      `C:\Users\Jose\Documents\Work\brif`,
+			VaultAlias:    "brif",
+			DefaultBase:   "develop",
+			Description:   "Django + Scrapy + Celery + GitLab (monorepo y worktrees)",
+			DefaultPort:   8000,
+			AllowedAgents: []string{AgentAgy},
 		}
 	}
 
 	if fi, err := os.Stat(`C:\Users\Jose\Documents\Work`); err == nil && fi.IsDir() {
 		m.workspaces[WorkspaceGeneral] = WorkspaceInfo{
-			ID:          "general",
-			Name:        "General",
-			Type:        WorkspaceGeneral,
-			BasePath:    `C:\Users\Jose\Documents\Work`,
-			VaultAlias:  "aditum",
-			DefaultBase: "main",
-			Description: "Herramientas y proyectos generales",
+			ID:            "general",
+			Name:          "General",
+			Type:          WorkspaceGeneral,
+			BasePath:      `C:\Users\Jose\Documents\Work`,
+			VaultAlias:    "aditum",
+			DefaultBase:   "main",
+			Description:   "Herramientas y proyectos generales",
+			AllowedAgents: []string{AgentClaude, AgentAgy},
 		}
 	}
 }
@@ -214,6 +217,12 @@ func (m *Manager) AddWorkspace(ws WorkspaceInfo) error {
 		return fmt.Errorf("la ruta no existe: %s", ws.BasePath)
 	}
 
+	normAgents, err := NormalizeAllowedAgents(ws.AllowedAgents)
+	if err != nil {
+		return err
+	}
+	ws.AllowedAgents = normAgents
+
 	if ws.RepoURL == "" {
 		resolveWorkspaceRepo(&ws)
 	}
@@ -272,6 +281,13 @@ func (m *Manager) UpdateWorkspace(id string, ws WorkspaceInfo) error {
 	}
 	if ws.RepoURL != "" {
 		existing.RepoURL = ws.RepoURL
+	}
+	if ws.AllowedAgents != nil {
+		normAgents, err := NormalizeAllowedAgents(ws.AllowedAgents)
+		if err != nil {
+			return err
+		}
+		existing.AllowedAgents = normAgents
 	}
 
 	m.workspaces[wsKey] = existing
@@ -370,11 +386,13 @@ func (m *Manager) GetWorkspace(id string) (WorkspaceInfo, bool) {
 
 	wsKey := WorkspaceType(id)
 	if ws, ok := m.workspaces[wsKey]; ok {
+		ws = cloneWorkspaceInfo(ws)
 		resolveWorkspaceRepo(&ws)
 		return ws, true
 	}
 	for _, ws := range m.workspaces {
 		if ws.ID == id {
+			ws = cloneWorkspaceInfo(ws)
 			resolveWorkspaceRepo(&ws)
 			return ws, true
 		}
@@ -387,6 +405,7 @@ func (m *Manager) ListWorkspaces() []WorkspaceInfo {
 	defer m.mu.RUnlock()
 	res := make([]WorkspaceInfo, 0, len(m.workspaces))
 	for _, ws := range m.workspaces {
+		ws = cloneWorkspaceInfo(ws)
 		resolveWorkspaceRepo(&ws)
 		res = append(res, ws)
 	}

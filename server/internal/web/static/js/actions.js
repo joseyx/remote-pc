@@ -90,6 +90,10 @@ function spawnClaudeInBubble() {
         showToast("Selecciona una tarea primero.");
         return;
     }
+    if (typeof isAgentAllowedForBubble === 'function' && !isAgentAllowedForBubble(currentBubble, 'claude')) {
+        showToast("Claude Code no está habilitado para este workspace.");
+        return;
+    }
     switchWorkspaceTab('terminal');
 
     // VPN GUARD: If VPN is disconnected, warn user with custom app modal
@@ -146,6 +150,10 @@ async function spawnClaudeProcess() {
         showToast("Selecciona una tarea primero.");
         return;
     }
+    if (typeof isAgentAllowedForBubble === 'function' && !isAgentAllowedForBubble(currentBubble, 'claude')) {
+        showToast("Claude Code no está habilitado para este workspace.");
+        return;
+    }
     try {
         switchWorkspaceTab('terminal');
         const token = serverInfo ? serverInfo.authToken : '';
@@ -184,6 +192,10 @@ async function spawnClaudeProcess() {
 async function spawnAgyInBubble() {
     if (!currentBubble) {
         showToast("Selecciona una tarea primero.");
+        return;
+    }
+    if (typeof isAgentAllowedForBubble === 'function' && !isAgentAllowedForBubble(currentBubble, 'agy')) {
+        showToast("Antigravity CLI no está habilitado para este workspace.");
         return;
     }
     try {

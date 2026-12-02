@@ -435,10 +435,10 @@
                                 <button class="btn btn-sm" onclick="openTerminalSearch()" title="Buscar en buffer de terminal (Ctrl+F)">
                                     🔍 Buscar
                                 </button>
-                                <button class="btn btn-sm" onclick="spawnClaudeInBubble()" title="Lanzar Claude Code con verificación de VPN">
+                                <button class="btn btn-sm" id="btn-spawn-claude" onclick="spawnClaudeInBubble()" title="Lanzar Claude Code con verificación de VPN">
                                     🤖 + Claude
                                 </button>
-                                <button class="btn btn-sm" onclick="spawnAgyInBubble()" title="Lanzar Antigravity CLI (Google AGY)">
+                                <button class="btn btn-sm" id="btn-spawn-agy" onclick="spawnAgyInBubble()" title="Lanzar Antigravity CLI (Google AGY)">
                                     🚀 + AGY
                                 </button>
                                 <button class="btn btn-sm" onclick="openHandoffModalForActive()" title="Registrar Cierre de Jornada / Handoff">
@@ -1049,6 +1049,21 @@
                         <label class="form-label">Comando de Desarrollo (Dev Server)</label>
                         <input type="text" id="ws-input-cmd" class="form-control" placeholder="Ej. npm run dev, pnpm start, go run .">
                         <span class="form-hint">Comando ejecutado al pulsar '▶ Iniciar Dev Server' en el Cockpit.</span>
+                    </div>
+
+                    <div class="form-group" style="margin-top: 10px;">
+                        <label class="form-label">Agentes IA Permitidos</label>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--text-main);">
+                                <input type="checkbox" id="ws-input-agent-claude" checked>
+                                <span>🤖 Claude Code</span>
+                            </label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--text-main);">
+                                <input type="checkbox" id="ws-input-agent-agy" checked>
+                                <span>🚀 Antigravity CLI</span>
+                            </label>
+                        </div>
+                        <span class="form-hint">Define qué agentes IA aparecen y pueden lanzarse en las tareas de este workspace (si desmarcas ambos, solo permitirá terminal Shell).</span>
                     </div>
 
                     <div class="form-group" style="margin-top: 10px;">
@@ -2166,17 +2181,17 @@
 
     <!-- Application Modular Scripts -->
     <script src="js/state.js?v=2.5.1"></script>
-    <script src="js/terminal.js?v=2.5.0"></script>
-    <script src="js/workspaces.js?v=2.7.3"></script>
-    <script src="js/actions.js?v=2.4.0"></script>
+    <script src="js/terminal.js?v=2.5.1"></script>
+    <script src="js/workspaces.js?v=2.8.0"></script>
+    <script src="js/actions.js?v=2.4.1"></script>
     <script src="js/views.js?v=2.5.0"></script>
-    <script src="js/calendar.js?v=2.6.1"></script>
+    <script src="js/calendar.js?v=2.6.2"></script>
     <script src="js/clickup.js?v=1.1.0"></script>
     <script src="js/projects.js?v=1.2.0"></script>
     <script src="js/project-sidebar.js?v=1.1.0"></script>
     <script src="js/github.js?v=1.0.0"></script>
     <script src="js/taskdoc.js?v=1.0.0"></script>
-    <script src="js/palette.js?v=2.4.2"></script>
+    <script src="js/palette.js?v=2.4.3"></script>
     <script src="js/system.js?v=2.6.0"></script>
     <script src="js/plugins.js?v=2.6.3"></script>
     <script src="js/sidebar-resize.js?v=1.0.0"></script>

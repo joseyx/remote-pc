@@ -8,11 +8,11 @@ func (m *Manager) LookupWorkspace(id string) (WorkspaceInfo, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if ws, ok := m.workspaces[WorkspaceType(id)]; ok {
-		return ws, true
+		return cloneWorkspaceInfo(ws), true
 	}
 	for _, ws := range m.workspaces {
 		if ws.ID == id {
-			return ws, true
+			return cloneWorkspaceInfo(ws), true
 		}
 	}
 	return WorkspaceInfo{}, false

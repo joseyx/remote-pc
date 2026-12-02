@@ -309,6 +309,15 @@ func (s *Server) handleStartProjectTask(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if opts.SpawnSession {
+		resolvedRole, err := ws.ResolveSessionRole(opts.SessionRole)
+		if err != nil {
+			writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": err.Error()})
+			return
+		}
+		opts.SessionRole = resolvedRole
+	}
+
 	inFlight := p.ID + "/" + strings.ToLower(task.Key)
 	if _, busy := s.projectStarts.LoadOrStore(inFlight, true); busy {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "ya se está creando la bubble de " + task.Key})
