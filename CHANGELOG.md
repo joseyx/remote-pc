@@ -13,6 +13,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
   - Herramientas MCP actualizadas (`list_workspaces`, `create_workspace_bubble`, `start_project_task`) para informar agentes permitidos y aceptar `claude`, `agy`, `agent` o `shell`.
   - Cockpit UI: checkboxes de **Agentes IA Permitidos** y badges en **Gestionar Workspaces**, más ocultamiento y validación contextual en barra de terminal, estado vacío, paleta de comandos (`Ctrl+K`) y modal de Handoff.
 
+### 🔧 Mantenimiento (Chore)
+- **CI sin runner `macos-latest`** (#106): se elimina el runner `macos-latest` del workflow de pruebas por sus largos tiempos de espera en cola; la compilación para macOS (`darwin/arm64` y `darwin/amd64`) se mantiene cubierta en `Cross-Compilation Matrix` y `release.yml`.
+
 ---
 
 ## [1.12.2] - 2026-11-30
