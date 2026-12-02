@@ -100,6 +100,7 @@ func TestDetectAgentFromSession(t *testing.T) {
 		{"shell", "claude", AgentClaude},
 		{"", "claude.exe --resume", AgentClaude},
 		{"", `"C:\Program Files\Antigravity\agy.cmd" --help`, AgentAgy},
+		{"", "/usr/local/bin/claude --resume", AgentClaude},
 		{"shell", "powershell.exe", ""},
 		{"server", "npm run dev", ""},
 	}
@@ -107,6 +108,16 @@ func TestDetectAgentFromSession(t *testing.T) {
 		if got := DetectAgentFromSession(tc.role, tc.cmd); got != tc.want {
 			t.Errorf("DetectAgentFromSession(%q, %q) = %q, want %q", tc.role, tc.cmd, got, tc.want)
 		}
+	}
+
+	if got := DetectAgentFromCommand(`"C:\Program Files\Antigravity\agy.cmd" --help`); got != AgentAgy {
+		t.Errorf("DetectAgentFromCommand Windows path = %q, want %q", got, AgentAgy)
+	}
+	if got := DetectAgentFromCommand("/usr/local/bin/claude --resume"); got != AgentClaude {
+		t.Errorf("DetectAgentFromCommand POSIX path = %q, want %q", got, AgentClaude)
+	}
+	if got := DetectAgentFromCommand("powershell.exe"); got != "" {
+		t.Errorf("DetectAgentFromCommand shell = %q, want empty", got)
 	}
 }
 

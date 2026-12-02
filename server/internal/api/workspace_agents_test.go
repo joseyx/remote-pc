@@ -62,6 +62,37 @@ func TestWorkspaceAllowedAgentsAPI(t *testing.T) {
 		t.Fatalf("expected 403 when command is claude.exe in agy-only workspace, got %d (%s)", w.Code, w.Body.String())
 	}
 
+	// 4b. POST /api/sessions blocks disallowed command even when role is an allowed agent
+	req = httptest.NewRequest(http.MethodPost, "/api/sessions", strings.NewReader(
+		`{"name":"SneakyRole","cwd":`+mustJSON(t, rootBubble.Path)+`,"command":"claude","bubbleId":`+mustJSON(t, rootBubble.ID)+`,"role":"agy"}`,
+	))
+	req.Header.Set("Authorization", "Bearer test-secret-token")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when role=agy and command=claude in agy-only workspace, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 4c. Same mismatch protection in claude-only workspace (role=claude, command=agy -> 403)
+	code, _ = projectsCall(t, h, http.MethodPut, "/api/workspaces/demo", `{"allowedAgents":["claude"]}`)
+	if code != http.StatusOK {
+		t.Fatalf("PUT claude-only: got %d", code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/sessions", strings.NewReader(
+		`{"name":"SneakyAgy","cwd":`+mustJSON(t, rootBubble.Path)+`,"command":"agy","bubbleId":`+mustJSON(t, rootBubble.ID)+`,"role":"claude"}`,
+	))
+	req.Header.Set("Authorization", "Bearer test-secret-token")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when role=claude and command=agy in claude-only workspace, got %d (%s)", w.Code, w.Body.String())
+	}
+	// Restore agy-only for the remaining assertions
+	code, _ = projectsCall(t, h, http.MethodPut, "/api/workspaces/demo", `{"allowedAgents":["agy"]}`)
+	if code != http.StatusOK {
+		t.Fatalf("PUT restore agy-only: got %d", code)
+	}
+
 	// 5. POST /api/bubbles blocks disallowed sessionRole BEFORE creating the bubble
 	beforeCount := len(srv.bubbleMgr.ListBubbles())
 	req = httptest.NewRequest(http.MethodPost, "/api/bubbles", strings.NewReader(

@@ -43,7 +43,9 @@ function getWorkspaceAllowedAgents(ws) {
 
 function getWorkspaceForBubble(b) {
     if (!b || !Array.isArray(allWorkspaces)) return null;
-    return allWorkspaces.find(w => w.id === b.workspace || w.type === b.workspace) || null;
+    return allWorkspaces.find(w => w.id === b.workspace)
+        || allWorkspaces.find(w => w.type === b.workspace)
+        || null;
 }
 
 function isAgentAllowedForBubble(b, agent) {

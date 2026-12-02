@@ -859,10 +859,15 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.BubbleID != "" {
-		if agent := bubble.DetectAgentFromSession(req.Role, req.Command); agent != "" {
-			if b, ok := s.bubbleMgr.GetBubble(req.BubbleID); ok && b != nil {
-				if ws, ok := s.bubbleMgr.LookupWorkspace(string(b.Workspace)); ok && !ws.IsAgentAllowed(agent) {
-					http.Error(w, ws.AgentNotAllowedError(agent).Error(), http.StatusForbidden)
+		if b, ok := s.bubbleMgr.GetBubble(req.BubbleID); ok && b != nil {
+			if ws, ok := s.bubbleMgr.LookupWorkspace(string(b.Workspace)); ok {
+				roleAgent := strings.ToLower(strings.TrimSpace(req.Role))
+				if bubble.IsKnownAgent(roleAgent) && !ws.IsAgentAllowed(roleAgent) {
+					http.Error(w, ws.AgentNotAllowedError(roleAgent).Error(), http.StatusForbidden)
+					return
+				}
+				if cmdAgent := bubble.DetectAgentFromCommand(req.Command); cmdAgent != "" && !ws.IsAgentAllowed(cmdAgent) {
+					http.Error(w, ws.AgentNotAllowedError(cmdAgent).Error(), http.StatusForbidden)
 					return
 				}
 			}

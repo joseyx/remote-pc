@@ -91,7 +91,8 @@ function buildCmdPaletteItems() {
         allowClaudePalette = isAgentAllowedForBubble(currentBubble, 'claude');
         allowAgyPalette = isAgentAllowedForBubble(currentBubble, 'agy');
     } else if (typeof activeFilter !== 'undefined' && activeFilter && activeFilter !== 'all' && typeof allWorkspaces !== 'undefined' && typeof getWorkspaceAllowedAgents === 'function') {
-        const activeWs = allWorkspaces.find(w => w.id === activeFilter || w.type === activeFilter);
+        const activeWs = allWorkspaces.find(w => w.id === activeFilter)
+            || allWorkspaces.find(w => w.type === activeFilter);
         if (activeWs) {
             const allowed = getWorkspaceAllowedAgents(activeWs);
             allowClaudePalette = allowed.includes('claude');

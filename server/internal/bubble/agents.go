@@ -2,7 +2,7 @@ package bubble
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"strings"
 )
 
@@ -141,13 +141,9 @@ func (ws WorkspaceInfo) ResolveSessionRole(requested string) (string, error) {
 	return role, nil
 }
 
-// DetectAgentFromSession infers whether a session creation request targets a known AI agent
-// based on its role or executable command name. Returns "" for regular shells/servers.
-func DetectAgentFromSession(role, command string) string {
-	r := strings.ToLower(strings.TrimSpace(role))
-	if IsKnownAgent(r) {
-		return r
-	}
+// DetectAgentFromCommand infers whether an executable command line launches a known AI agent.
+// Normalizes Windows backslashes so Windows paths are also recognized on Linux/macOS.
+func DetectAgentFromCommand(command string) string {
 	cmd := strings.TrimSpace(command)
 	if cmd == "" {
 		return ""
@@ -160,7 +156,8 @@ func DetectAgentFromSession(role, command string) string {
 	} else if idx := strings.IndexAny(cmd, " \t"); idx >= 0 {
 		token = cmd[:idx]
 	}
-	base := strings.ToLower(filepath.Base(token))
+	normalized := strings.ReplaceAll(token, "\\", "/")
+	base := strings.ToLower(path.Base(normalized))
 	for _, ext := range []string{".exe", ".cmd", ".bat", ".ps1"} {
 		base = strings.TrimSuffix(base, ext)
 	}
@@ -168,6 +165,16 @@ func DetectAgentFromSession(role, command string) string {
 		return base
 	}
 	return ""
+}
+
+// DetectAgentFromSession infers whether a session creation request targets a known AI agent
+// based on its role or executable command name. Returns "" for regular shells/servers.
+func DetectAgentFromSession(role, command string) string {
+	r := strings.ToLower(strings.TrimSpace(role))
+	if IsKnownAgent(r) {
+		return r
+	}
+	return DetectAgentFromCommand(command)
 }
 
 // AgentNotAllowedError builds a clear Spanish error explaining which agents are permitted in ws.
