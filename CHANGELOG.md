@@ -3,6 +3,17 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.14.0] - 2026-12-02
+
+### ✨ Nuevas Funcionalidades (Features)
+- **Notas personales** (#109, #108): un lugar en Orbit para tips, comandos y lecciones que conviene recordar entre proyectos, donde también escriben los agentes.
+  - Pestaña **💡 Notas** en el Cockpit: lista con buscador (sin distinguir mayúsculas ni tildes), filtro por etiquetas, vista Markdown y editor (`Ctrl+S` guarda, `Esc` cancela). Un botón en la cabecera y la paleta `Ctrl+K` la abren aunque no haya una bubble seleccionada.
+  - Cada nota es un `.md` en `data/notes/` con `title`, `tags`, `created` y `updated` en el front matter. Los `.md` escritos a mano también se listan, y borrar mueve el archivo a `data/notes/.papelera/`.
+  - Nuevas herramientas MCP: `list_notes`, `get_note`, `save_note` (no duplica títulos) y `append_note` (suma un tip sin tocar lo demás y crea la nota si no existe). El catálogo base pasa a 27 herramientas.
+  - Si un agente cambia la nota que estás editando, el editor lo avisa al momento y al guardar eliges qué versión queda (API `/api/notes` con `baseHash` → `409`, aviso `notes` en `/ws/events`).
+
+---
+
 ## [1.13.0] - 2026-12-02
 
 ### ✨ Nuevas Funcionalidades (Features)
