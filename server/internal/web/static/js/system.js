@@ -607,7 +607,13 @@ function updateModalStatsUI(stats) {
             const pingText = s.running ? `<span style="font-size: 10px; color: var(--green); font-weight: 600;">${(s.pingMs && s.pingMs > 0) ? s.pingMs + ' ms' : '< 1 ms'}</span>` : '<span style="font-size: 10px; color: var(--text-dim);">Inactivo</span>';
 
             let actionsHtml = '';
-            if (s.id === 'redis') {
+            if (s.id === 'mysql') {
+                if (s.running) {
+                    actionsHtml = `<button class="btn btn-sm btn-danger" onclick="controlService('mysql', 'stop')" style="padding: 1px 6px; font-size: 10px;" title="Detener servicio MySQL80">⏹ Parar</button>`;
+                } else {
+                    actionsHtml = `<button class="btn btn-sm" onclick="controlService('mysql', 'start')" style="padding: 1px 6px; font-size: 10px; color: var(--green);" title="Iniciar servicio MySQL80">▶ Iniciar</button>`;
+                }
+            } else if (s.id === 'redis') {
                 if (s.running) {
                     actionsHtml = `<button class="btn btn-sm btn-danger" onclick="controlService('redis', 'stop')" style="padding: 1px 6px; font-size: 10px;" title="Detener servicio Redis en WSL">⏹ Parar</button>`;
                 } else {

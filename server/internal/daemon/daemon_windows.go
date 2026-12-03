@@ -190,6 +190,17 @@ func Stop(cfg *config.Config) error {
 		return fmt.Errorf("no se encontró ningún proceso de Orbit escuchando en el puerto %s", port)
 	}
 
+	// Attempt graceful HTTP shutdown first so Orbit saves state and stops owned services (like MySQL80)
+	if requestGracefulShutdown(port, cfg.AuthToken) {
+		deadline := time.Now().Add(6 * time.Second)
+		for time.Now().Before(deadline) {
+			time.Sleep(150 * time.Millisecond)
+			if findPIDOnPort(port) == 0 {
+				return nil
+			}
+		}
+	}
+
 	killCmd := exec.Command("taskkill", "/F", "/PID", strconv.Itoa(pid))
 	killCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := killCmd.Run(); err != nil {
@@ -206,6 +217,23 @@ func Stop(cfg *config.Config) error {
 	}
 
 	return nil
+}
+
+func requestGracefulShutdown(port, authToken string) bool {
+	client := &http.Client{Timeout: 1 * time.Second}
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%s/api/system/shutdown", port), nil)
+	if err != nil {
+		return false
+	}
+	if authToken != "" {
+		req.Header.Set("Authorization", "Bearer "+authToken)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func findPIDOnPort(port string) int {

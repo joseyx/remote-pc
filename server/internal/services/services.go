@@ -14,6 +14,11 @@ var (
 	brifScrapperDir = `c:\Users\Jose\Documents\Work\brif\brif-scrapper`
 	mu              sync.Mutex
 	runningCommands = make(map[string]*exec.Cmd)
+
+	mysqlMu           sync.Mutex
+	mysqlOwnedByOrbit bool
+	startMySQLFn      = startMySQLService
+	stopMySQLFn       = stopMySQLService
 )
 
 type ServiceStatus struct {
@@ -24,7 +29,53 @@ type ServiceStatus struct {
 	PingMs  int64  `json:"pingMs"`
 }
 
+// EnsureMySQLStarted starts MySQL80 if it is not already running and marks
+// Orbit as the owner of its lifecycle so it can be stopped on shutdown.
+func EnsureMySQLStarted() (bool, error) {
+	mysqlMu.Lock()
+	defer mysqlMu.Unlock()
+
+	started, err := startMySQLFn()
+	if err != nil {
+		return false, err
+	}
+	if started {
+		mysqlOwnedByOrbit = true
+	}
+	return started, nil
+}
+
+// StopMySQLIfOwned stops MySQL80 on Orbit shutdown only when Orbit started it
+// (either on startup or via the UI service controls).
+func StopMySQLIfOwned() (bool, error) {
+	mysqlMu.Lock()
+	defer mysqlMu.Unlock()
+
+	if !mysqlOwnedByOrbit {
+		return false, nil
+	}
+	stopped, err := stopMySQLFn()
+	if err != nil {
+		return false, err
+	}
+	mysqlOwnedByOrbit = false
+	return stopped, nil
+}
+
 func StartService(id string) error {
+	if id == "mysql" {
+		mysqlMu.Lock()
+		defer mysqlMu.Unlock()
+		started, err := startMySQLFn()
+		if err != nil {
+			return err
+		}
+		if started {
+			mysqlOwnedByOrbit = true
+		}
+		return nil
+	}
+
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -75,6 +126,16 @@ func StartService(id string) error {
 }
 
 func StopService(id string) error {
+	if id == "mysql" {
+		mysqlMu.Lock()
+		defer mysqlMu.Unlock()
+		if _, err := stopMySQLFn(); err != nil {
+			return err
+		}
+		mysqlOwnedByOrbit = false
+		return nil
+	}
+
 	mu.Lock()
 	defer mu.Unlock()
 
