@@ -23,6 +23,7 @@ import (
 	"orbit/internal/mcp"
 	"orbit/internal/migration"
 	"orbit/internal/pty"
+	"orbit/internal/services"
 	"orbit/internal/session"
 	"orbit/internal/updater"
 	"orbit/internal/web"
@@ -214,9 +215,28 @@ func main() {
 		}()
 	}
 
-	// Listen for OS interrupt signals
+	go func() {
+		started, err := services.EnsureMySQLStarted()
+		if err != nil {
+			log.Printf("[MySQL] No se pudo iniciar MySQL80 automáticamente: %v", err)
+			return
+		}
+		if started {
+			log.Println("[MySQL] Servicio MySQL80 iniciado para esta sesión de Orbit.")
+		} else {
+			log.Println("[MySQL] MySQL80 ya estaba activo.")
+		}
+	}()
+
+	// Listen for OS interrupt signals or graceful shutdown requests
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	server.SetShutdownFunc(func() {
+		select {
+		case stop <- os.Interrupt:
+		default:
+		}
+	})
 
 	go func() {
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -240,6 +260,12 @@ func main() {
 		fmt.Println("Saved active terminal sessions state to disk.")
 	}
 	manager.CloseAllPTYs()
+
+	if stopped, err := services.StopMySQLIfOwned(); err != nil {
+		log.Printf("[MySQL] No se pudo detener MySQL80 al cerrar Orbit: %v", err)
+	} else if stopped {
+		fmt.Println("[MySQL] Servicio MySQL80 detenido.")
+	}
 
 	_ = httpServer.Shutdown(ctx)
 	fmt.Println("Server stopped.")

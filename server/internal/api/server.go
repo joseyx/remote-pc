@@ -67,6 +67,15 @@ type Server struct {
 	githubPoller *githubprs.Poller
 
 	notesMgr *notes.Manager
+
+	shutdownFn func()
+}
+
+// SetShutdownFunc registers a callback invoked by POST /api/system/shutdown.
+func (s *Server) SetShutdownFunc(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shutdownFn = fn
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -120,6 +129,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/system/update", s.withAuth(s.handleSystemUpdate))
 	mux.HandleFunc("GET /api/system/service", s.handleSystemServiceStatus)
 	mux.HandleFunc("POST /api/system/service", s.withAuth(s.handleSystemServiceAction))
+	mux.HandleFunc("POST /api/system/shutdown", s.withAuth(s.handleSystemShutdown))
 	mux.HandleFunc("GET /api/system/security", s.withAuth(s.handleGetSecurityStatus))
 	mux.HandleFunc("POST /api/system/token/rotate", s.withAuth(s.handleRotateToken))
 	mux.HandleFunc("POST /api/system/pin/set", s.withAuth(s.handleSetPIN))
@@ -314,6 +324,22 @@ func (s *Server) handleStopService(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "id": id, "action": "stopped"})
+}
+
+func (s *Server) handleSystemShutdown(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	fn := s.shutdownFn
+	s.mu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "action": "shutting_down"})
+
+	if fn != nil {
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			fn()
+		}()
+	}
 }
 
 type ServerInfoResponse struct {
