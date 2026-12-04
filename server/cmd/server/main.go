@@ -32,7 +32,7 @@ import (
 // release version; `go generate ./cmd/...` gives a development build the same resources.
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc --arch amd64
 
-var Version = "1.14.0"
+var Version = "1.15.0"
 
 func main() {
 	exePath, err := os.Executable()

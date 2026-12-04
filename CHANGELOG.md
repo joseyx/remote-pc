@@ -3,6 +3,18 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.15.0] - 2026-12-04
+
+### 🐛 Correcciones (Bug Fixes)
+- **Windows Defender ponía Orbit en cuarentena como troyano** (#116, #115): el modelo de machine learning de Defender lo detectaba como `Trojan:Win32/Bearfoos.A!ml` (un falso positivo), lo ponía en cuarentena y cerraba Orbit con todas sus terminales. Esta versión quita del binario los rasgos que lo hacían parecer malware. Sin firma de código, Defender todavía puede volver a marcarlo; para tu propia PC, agrega una exclusión.
+  - **Autoarranque sin VBScript:** nuevo `orbitw.exe`, un lanzador sin ventana que arranca `orbit.exe` al iniciar sesión. Sustituye a `wscript.exe` + `orbit-daemon.vbs`. Al arrancar, Orbit cambia solo la entrada de autoarranque de versiones anteriores, únicamente si apunta a su mismo ejecutable.
+  - **Icono e información de versión:** `orbit.exe`, `orbitw.exe` y `Orbit-Setup.exe` ahora indican producto, versión y copyright (generados con `go-winres` en `scripts/build-windows.ps1`, que usan el instalador, CI y release).
+  - **Accesos directos sin PowerShell oculto:** `orbit install` crea el acceso directo del escritorio con el objeto COM del Shell.
+- **El desinstalador quita el autoarranque** (#116): antes dejaba la entrada `OrbitDaemon` en la clave Run. `orbit service stop`/`restart` y el desinstalador ahora solo detienen Orbit, nunca otro programa que use el mismo puerto.
+- **El actualizador rechaza archivos corruptos** (#116): una entrada del zip con checksum incorrecto hacía que se instalara un binario dañado. Ahora la actualización falla sin tocar ningún ejecutable, y `orbitw.exe` se escribe primero en un archivo temporal para no dejarlo a medias.
+
+---
+
 ## [1.14.0] - 2026-12-02
 
 ### ✨ Nuevas Funcionalidades (Features)
