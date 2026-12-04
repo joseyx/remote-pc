@@ -24,6 +24,9 @@ const (
 	GitHubRepo  = "remote-pc"
 	ApiURL      = "https://api.github.com/repos/" + GitHubOwner + "/" + GitHubRepo + "/releases/latest"
 	UserAgent   = "Orbit-Updater"
+
+	// launcherFileName is orbitw.exe, the windowless launcher the Windows autostart entry runs.
+	launcherFileName = "orbitw.exe"
 )
 
 // ReleaseInfo holds details about the latest available release and whether an update is needed.
@@ -184,24 +187,27 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 
 	var orbitBinary []byte
 	var remotepcBinary []byte
+	var launcherBinary []byte
 
 	for _, f := range reader.File {
 		name := filepath.Base(f.Name)
-		if strings.EqualFold(name, "orbit.exe") {
-			rc, err := f.Open()
-			if err != nil {
-				return err
-			}
-			orbitBinary, _ = io.ReadAll(rc)
-			_ = rc.Close()
-		} else if strings.EqualFold(name, "remotepc-server.exe") {
-			rc, err := f.Open()
-			if err != nil {
-				return err
-			}
-			remotepcBinary, _ = io.ReadAll(rc)
-			_ = rc.Close()
+		var dst *[]byte
+		switch {
+		case strings.EqualFold(name, "orbit.exe"):
+			dst = &orbitBinary
+		case strings.EqualFold(name, "remotepc-server.exe"):
+			dst = &remotepcBinary
+		case strings.EqualFold(name, launcherFileName):
+			dst = &launcherBinary
+		default:
+			continue
 		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		*dst, _ = io.ReadAll(rc)
+		_ = rc.Close()
 	}
 
 	if len(orbitBinary) == 0 {
@@ -233,10 +239,31 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 		}
 	}
 
+	// Install or update orbitw.exe, the windowless autostart launcher. Releases before it existed
+	// do not ship it, and an install that predates it does not have it yet.
+	if len(launcherBinary) > 0 {
+		installLauncher(filepath.Join(exeDir, launcherFileName), launcherBinary)
+	}
+
 	// Cleanup old binary if possible, ignore error if locked until process exit
 	_ = os.Remove(oldExe)
 
 	return nil
+}
+
+// installLauncher writes orbitw.exe at path, moving the current one aside first in case it is
+// still running. On failure the previous launcher stays in place: it starts orbit.exe by name, so
+// it keeps starting the updated binary.
+func installLauncher(path string, data []byte) {
+	backup := ""
+	if _, err := os.Stat(path); err == nil {
+		if backup, err = moveAside(path); err != nil {
+			return
+		}
+	}
+	if err := os.WriteFile(path, data, 0755); err != nil && backup != "" {
+		_ = os.Rename(backup, path)
+	}
 }
 
 func applyUnixUpdate(exePath, exeDir string, tarGzData []byte) error {
@@ -343,14 +370,15 @@ func moveAside(path string) (string, error) {
 }
 
 // CleanOldBinaries removes the backups left by previous updates (name.old and name.*.old for the
-// executable and remotepc-server.exe). Backups still in use are skipped: a later start removes them.
+// executable, remotepc-server.exe and orbitw.exe). Backups still in use are skipped: a later start
+// removes them.
 func CleanOldBinaries(exePath string) {
 	exeDir := filepath.Dir(exePath)
 	entries, err := os.ReadDir(exeDir)
 	if err != nil {
 		return
 	}
-	bases := []string{filepath.Base(exePath), "remotepc-server.exe"}
+	bases := []string{filepath.Base(exePath), "remotepc-server.exe", launcherFileName}
 	for _, e := range entries {
 		if !e.Type().IsRegular() {
 			continue

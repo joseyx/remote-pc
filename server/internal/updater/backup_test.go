@@ -172,6 +172,7 @@ func TestCleanOldBinaries(t *testing.T) {
 	for _, n := range []string{
 		"orbit.exe.old", "orbit.exe.123456.old", "orbit.exe.20261109155045.old",
 		"remotepc-server.exe", "remotepc-server.exe.old", "remotepc-server.exe.987.old",
+		"orbitw.exe", "orbitw.exe.old", "orbitw.exe.55.old",
 		"orbit.old5.exe", "orbit.log", "notes.old",
 	} {
 		writeFile(t, filepath.Join(dir, n), n)
@@ -180,8 +181,83 @@ func TestCleanOldBinaries(t *testing.T) {
 
 	CleanOldBinaries(exe)
 
-	want := []string{"notes.old", "orbit.exe", "orbit.exe.777.old", "orbit.log", "orbit.old5.exe", "remotepc-server.exe"}
+	want := []string{"notes.old", "orbit.exe", "orbit.exe.777.old", "orbit.log", "orbit.old5.exe", "orbitw.exe", "remotepc-server.exe"}
 	if got := names(t, dir); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("left after cleanup:\n got %v\nwant %v", got, want)
+	}
+}
+
+// An install from before orbitw.exe existed gets it with the first update that ships it, and later
+// updates replace it. A release without it leaves the installed launcher alone.
+func TestApplyWindowsUpdateInstallsTheLauncher(t *testing.T) {
+	cases := []struct {
+		name      string
+		installed string // current orbitw.exe; "" if there is none
+		shipped   string // orbitw.exe in the release zip; "" if it has none
+		want      string // orbitw.exe after the update; "" if there must be none
+	}{
+		{"first release that ships it", "", "1.15", "1.15"},
+		{"later release", "1.15", "1.16", "1.16"},
+		{"release without it", "1.15", "", "1.15"},
+		{"neither", "", "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "orbit.exe")
+			launcher := filepath.Join(dir, "orbitw.exe")
+			writeFile(t, exe, "old")
+			if c.installed != "" {
+				writeFile(t, launcher, c.installed)
+			}
+			files := map[string]string{"orbit.exe": "new"}
+			if c.shipped != "" {
+				files["orbitw.exe"] = c.shipped
+			}
+
+			if err := applyWindowsUpdate(exe, dir, zipWith(t, files)); err != nil {
+				t.Fatalf("applyWindowsUpdate: %v", err)
+			}
+
+			_, err := os.Stat(launcher)
+			switch {
+			case c.want == "" && err == nil:
+				t.Errorf("orbitw.exe exists, want none")
+			case c.want != "" && err != nil:
+				t.Errorf("orbitw.exe missing: %v", err)
+			case c.want != "":
+				if got := readFile(t, launcher); got != c.want {
+					t.Errorf("orbitw.exe = %q, want %q", got, c.want)
+				}
+			}
+		})
+	}
+}
+
+// A launcher that cannot be moved aside (on Windows, a file open without FILE_SHARE_DELETE cannot
+// be renamed) is kept as it is, and orbit.exe is still updated.
+func TestApplyWindowsUpdateKeepsALauncherItCannotReplace(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "orbit.exe")
+	launcher := filepath.Join(dir, "orbitw.exe")
+	writeFile(t, exe, "old")
+	writeFile(t, launcher, "1.15")
+	f, err := os.Open(launcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	if err := applyWindowsUpdate(exe, dir, zipWith(t, map[string]string{"orbit.exe": "new", "orbitw.exe": "1.16"})); err != nil {
+		t.Fatalf("applyWindowsUpdate: %v", err)
+	}
+	if got := readFile(t, exe); got != "new" {
+		t.Errorf("orbit.exe = %q, want the new version", got)
+	}
+	if got := readFile(t, launcher); got != "1.15" {
+		t.Errorf("orbitw.exe = %q, want the launcher that could not be replaced", got)
 	}
 }
