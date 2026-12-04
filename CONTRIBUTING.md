@@ -49,7 +49,9 @@ Para empaquetar el instalador para usuarios finales:
 ```powershell
 .\scripts\build-installer.ps1
 ```
-Generará `dist\RemotePC-Setup.exe`.
+Generará `dist\Orbit-Setup.exe`.
+
+Para compilar solo los binarios de Windows (`orbit.exe`, `remotepc-server.exe` y `orbitw.exe`, el lanzador sin ventana del autoarranque) usa `.\scripts\build-windows.ps1 [-Version x.y.z]`. Antes de compilar genera con `go-winres` el icono, el manifest y la información de versión (`server\cmd\*\winres\winres.json`): sin ellos Windows Defender trata el ejecutable con más sospecha. Para un build de desarrollo con `go build`, corre antes `go generate ./cmd/...` desde `server\`.
 
 ---
 
