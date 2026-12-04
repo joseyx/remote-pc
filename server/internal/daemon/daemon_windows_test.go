@@ -85,6 +85,25 @@ func TestRunKeyValueQuotesThePath(t *testing.T) {
 	}
 }
 
+func TestIsOrbitImage(t *testing.T) {
+	cases := map[string]bool{
+		installedExe: true,
+		`C:\Users\dev\AppData\Local\Orbit\remotepc-server.exe`:    true,
+		`C:\src\orbit\server\orbit-dev.exe`:                       true,
+		`C:\Users\dev\AppData\Local\Orbit\orbit.exe.20261204.old`: true,
+		`C:\Users\dev\AppData\Local\Orbit\ORBIT.EXE`:              true,
+		`C:\Program Files\nodejs\node.exe`:                        false,
+		`C:\tools\notorbit.exe`:                                   false,
+		`C:\Users\dev\AppData\Local\Orbit\orbit.log`:              false,
+		"": false,
+	}
+	for path, want := range cases {
+		if got := isOrbitImage(path); got != want {
+			t.Errorf("isOrbitImage(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
 func TestLauncherPathIsNextToOrbit(t *testing.T) {
 	if got := launcherPath(installedExe); got != installedW {
 		t.Errorf("launcherPath = %q, want %q", got, installedW)

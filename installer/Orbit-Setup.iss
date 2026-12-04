@@ -69,5 +69,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [UninstallRun]
 ; Limpieza limpia al desinstalar
+; Primero el autoarranque: detiene Orbit (solo si el puerto es suyo) para que sus archivos se puedan
+; borrar, y quita la entrada de la clave Run y el VBS de versiones anteriores
+Filename: "{app}\{#MyAppExeName}"; Parameters: "service uninstall"; RunOnceId: "Orbit_ServiceUninstall"; Flags: runhidden
 Filename: "{app}\{#MyAppExeName}"; Parameters: "uninstall-mcp"; RunOnceId: "Orbit_UninstallMCP"; Flags: runhidden
 Filename: "{app}\{#MyAppExeName}"; Parameters: "remove-path"; RunOnceId: "Orbit_RemovePath"; Flags: runhidden

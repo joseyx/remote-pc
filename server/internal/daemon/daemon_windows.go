@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"orbit/internal/config"
 )
@@ -264,6 +265,16 @@ func Stop(cfg *config.Config) error {
 		return fmt.Errorf("no se encontró ningún proceso de Orbit escuchando en el puerto %s", port)
 	}
 
+	// The port may belong to another program (a dev server on 8080, say), and the uninstaller
+	// runs this with nobody watching: only ever stop Orbit itself.
+	if img := processImagePath(pid); !isOrbitImage(img) {
+		name := filepath.Base(img)
+		if img == "" {
+			name = "otro proceso"
+		}
+		return fmt.Errorf("el puerto %s lo usa %s (PID %d), no Orbit: no se detuvo", port, name, pid)
+	}
+
 	killCmd := exec.Command("taskkill", "/F", "/PID", strconv.Itoa(pid))
 	killCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := killCmd.Run(); err != nil {
@@ -280,6 +291,37 @@ func Stop(cfg *config.Config) error {
 	}
 
 	return nil
+}
+
+// processImagePath returns the full path of the executable a process runs, or "" if it cannot be
+// read (the process exited, or it belongs to another user or runs elevated).
+func processImagePath(pid int) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
+}
+
+// isOrbitImage reports whether an executable is one of Orbit's binaries: orbit.exe,
+// remotepc-server.exe, a development build such as orbit-dev.exe, or a backup left by the
+// updater (orbit.exe.old) that a daemon started before an update still runs from.
+func isOrbitImage(path string) bool {
+	if path == "" {
+		return false
+	}
+	name := strings.ToLower(filepath.Base(path))
+	if !strings.Contains(name, ".exe") {
+		return false
+	}
+	return strings.HasPrefix(name, "orbit") || strings.HasPrefix(name, "remotepc-server")
 }
 
 func findPIDOnPort(port string) int {
