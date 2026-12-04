@@ -39,25 +39,15 @@ if (-not $isccPath) {
 
 Write-Host "[1/4] Compilador Inno Setup encontrado: $isccPath" -ForegroundColor Green
 
-# 2. Compile Go binary
-Write-Host "[2/4] Compilando orbit.exe (Go con optimizaciones -s -w)..." -ForegroundColor Yellow
+# 2. Compile Go binaries (orbit.exe, remotepc-server.exe, orbitw.exe) with their Windows resources
+Write-Host "[2/4] Compilando orbit.exe, remotepc-server.exe y orbitw.exe..." -ForegroundColor Yellow
 $serverDir = Join-Path $rootDir "server"
-Push-Location $serverDir
-try {
-    go build -ldflags="-s -w" -o orbit.exe ./cmd/server
-    if ($LASTEXITCODE -ne 0) {
-        throw "Error al compilar el binario de Go."
-    }
-    # Duplicate as remotepc-server.exe for backwards compatibility
-    Copy-Item "orbit.exe" "remotepc-server.exe" -Force
-} finally {
-    Pop-Location
-}
+& (Join-Path $PSScriptRoot "build-windows.ps1")
 
 # Copy to root directory for local convenience
-Copy-Item (Join-Path $serverDir "orbit.exe") -Destination (Join-Path $rootDir "orbit.exe") -Force
-Copy-Item (Join-Path $serverDir "remotepc-server.exe") -Destination (Join-Path $rootDir "remotepc-server.exe") -Force
-Write-Host "      [OK] Binario compilado exitosamente: orbit.exe (y remotepc-server.exe)" -ForegroundColor Green
+foreach ($bin in @("orbit.exe", "remotepc-server.exe", "orbitw.exe")) {
+    Copy-Item (Join-Path $serverDir $bin) -Destination (Join-Path $rootDir $bin) -Force
+}
 
 # 3. Create dist output directory
 $distDir = Join-Path $rootDir "dist"

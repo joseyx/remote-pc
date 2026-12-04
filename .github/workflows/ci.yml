@@ -33,13 +33,19 @@ jobs:
         working-directory: ./server
         run: go test -v -timeout 3m ./...
 
-      - name: Compile Executable (Windows)
+      - name: Compile Executables (Windows)
         if: runner.os == 'Windows'
-        working-directory: ./server
         run: |
-          go build -ldflags="-s -w" -o orbit.exe ./cmd/server
-          .\orbit.exe version
-          .\orbit.exe help
+          .\scripts\build-windows.ps1
+          .\server\orbit.exe version
+          .\server\orbit.exe help
+          # The version resource is what tells Windows (and Defender) who ships the binary
+          foreach ($bin in "orbit.exe", "orbitw.exe") {
+            $info = (Get-Item "server\$bin").VersionInfo
+            if ($info.ProductName -ne "Orbit" -or -not $info.FileVersion) {
+              throw "$bin no tiene informacion de version (ProductName='$($info.ProductName)', FileVersion='$($info.FileVersion)')"
+            }
+          }
 
       - name: Compile Executable (Linux)
         if: runner.os != 'Windows'

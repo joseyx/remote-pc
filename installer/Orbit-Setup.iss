@@ -44,6 +44,8 @@ Name: "setupmcp"; Description: "Configurar servidor MCP para Claude Code CLI y C
 Source: "..\server\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; Binario retrocompatible
 Source: "..\server\{#MyAppExeName}"; DestDir: "{app}"; DestName: "remotepc-server.exe"; Flags: ignoreversion
+; Lanzador sin ventana para el autoarranque ('orbit service install')
+Source: "..\server\orbitw.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Archivo de configuracion de ejemplo si existe
 Source: "..\server.config.json.example"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; Documentación
