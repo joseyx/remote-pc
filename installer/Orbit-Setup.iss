@@ -14,6 +14,9 @@ AppId={{8B264E24-C3D7-48F5-8933-A4CF4D923145}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppCopyright=Copyright (c) 2026 Jose. MIT License.
+; Version info of Orbit-Setup.exe itself (FileVersion); without it Windows shows it empty
+VersionInfoVersion={#MyAppVersion}
 DefaultDirName={localappdata}\Orbit
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -44,6 +47,8 @@ Name: "setupmcp"; Description: "Configurar servidor MCP para Claude Code CLI y C
 Source: "..\server\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; Binario retrocompatible
 Source: "..\server\{#MyAppExeName}"; DestDir: "{app}"; DestName: "remotepc-server.exe"; Flags: ignoreversion
+; Lanzador sin ventana para el autoarranque ('orbit service install')
+Source: "..\server\orbitw.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Archivo de configuracion de ejemplo si existe
 Source: "..\server.config.json.example"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; Documentación
@@ -64,5 +69,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [UninstallRun]
 ; Limpieza limpia al desinstalar
+; Primero el autoarranque: detiene Orbit (solo si el puerto es suyo) para que sus archivos se puedan
+; borrar, y quita la entrada de la clave Run y el VBS de versiones anteriores
+Filename: "{app}\{#MyAppExeName}"; Parameters: "service uninstall"; RunOnceId: "Orbit_ServiceUninstall"; Flags: runhidden
 Filename: "{app}\{#MyAppExeName}"; Parameters: "uninstall-mcp"; RunOnceId: "Orbit_UninstallMCP"; Flags: runhidden
 Filename: "{app}\{#MyAppExeName}"; Parameters: "remove-path"; RunOnceId: "Orbit_RemovePath"; Flags: runhidden

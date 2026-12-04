@@ -28,6 +28,10 @@ import (
 	"orbit/internal/web"
 )
 
+// Windows resources (icon, manifest, version info). scripts/build-windows.ps1 runs this with the
+// release version; `go generate ./cmd/...` gives a development build the same resources.
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc --arch amd64
+
 var Version = "1.14.0"
 
 func main() {
@@ -157,6 +161,12 @@ func main() {
 	// Ensure working directory is the executable's directory for normal server daemon run
 	exeDir := filepath.Dir(exePath)
 	_ = os.Chdir(exeDir)
+
+	// Autostart registered by 1.14 or earlier ran a VBScript through wscript.exe, which Windows
+	// Defender flags as malware: switch it to orbitw.exe once that launcher is installed.
+	if err := daemon.MigrateLegacyLauncher(exePath); err != nil {
+		log.Printf("[Daemon] %v", err)
+	}
 
 	openFlag := flag.Bool("open", true, "Open web dashboard in browser on start (default: true)")
 	noOpenFlag := flag.Bool("no-open", false, "Do not open web dashboard in browser on start")

@@ -31,15 +31,12 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress
 
-      - name: Build Windows Executable
-        working-directory: ./server
+      - name: Build Windows Executables
         run: |
           $rawVer = if ("${{ github.ref_name }}" -ne "") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
           $ver = if ($rawVer.StartsWith("v")) { $rawVer.TrimStart("v") } else { "1.0.0" }
-          go build -ldflags="-s -w -X main.Version=$ver" -o orbit.exe ./cmd/server
-          Copy-Item orbit.exe remotepc-server.exe -Force
-          Copy-Item orbit.exe ..\orbit.exe -Force
-          Copy-Item remotepc-server.exe ..\remotepc-server.exe -Force
+          .\scripts\build-windows.ps1 -Version $ver
+          Copy-Item server\orbit.exe, server\remotepc-server.exe, server\orbitw.exe -Destination . -Force
 
       - name: Compile Inno Setup Installer
         run: |
@@ -50,7 +47,7 @@ jobs:
 
       - name: Create Portable Windows Zip
         run: |
-          Compress-Archive -Path server/orbit.exe, server/remotepc-server.exe, README.md -DestinationPath dist/orbit-windows-amd64.zip -Force
+          Compress-Archive -Path server/orbit.exe, server/remotepc-server.exe, server/orbitw.exe, README.md -DestinationPath dist/orbit-windows-amd64.zip -Force
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4

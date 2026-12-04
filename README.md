@@ -355,6 +355,7 @@ remote-pc/
 │   └── Orbit-Setup.iss         # Script Inno Setup 6 (asistente de instalación por usuario)
 ├── scripts/                    # Scripts de Automatización y Developer Experience
 │   ├── build-installer.ps1     # Compila el binario y empaqueta dist/Orbit-Setup.exe
+│   ├── build-windows.ps1       # Compila orbit.exe y orbitw.exe con icono e información de versión
 │   ├── install.sh              # Instalador universal en Bash para macOS y Linux
 │   └── clean.ps1               # Limpieza de temporales, builds y logs
 ├── data/                       # [IGNORADO EN GIT] Almacenamiento central de runtime
