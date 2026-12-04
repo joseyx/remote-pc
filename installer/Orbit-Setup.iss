@@ -14,6 +14,9 @@ AppId={{8B264E24-C3D7-48F5-8933-A4CF4D923145}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppCopyright=Copyright (c) 2026 Jose. MIT License.
+; Version info of Orbit-Setup.exe itself (FileVersion); without it Windows shows it empty
+VersionInfoVersion={#MyAppVersion}
 DefaultDirName={localappdata}\Orbit
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
