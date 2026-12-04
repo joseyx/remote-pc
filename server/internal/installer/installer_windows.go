@@ -5,10 +5,8 @@ package installer
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -153,14 +151,7 @@ func CreateDesktopShortcut(exePath string) error {
 	// Clean legacy shortcut if present
 	_ = os.Remove(filepath.Join(desktopDir, "Remote PC.lnk"))
 
-	psScript := fmt.Sprintf(
-		`$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%s'); $s.TargetPath = '%s'; $s.WorkingDirectory = '%s'; $s.Description = 'Orbit - Developer Cockpit & MCP Host'; $s.Save()`,
-		shortcutPath, exePath, exeDir,
-	)
-
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
-	if err := cmd.Run(); err != nil {
+	if err := createShortcut(shortcutPath, exePath, exeDir, "Orbit - Developer Cockpit & MCP Host"); err != nil {
 		return fmt.Errorf("error creando acceso directo en escritorio: %w", err)
 	}
 
