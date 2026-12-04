@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -65,6 +64,12 @@ func readShortcut(t *testing.T, lnkPath string) (target, workDir, description st
 	return target, workDir, description
 }
 
+func sameFile(a, b string) bool {
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
+}
+
 func newTarget(t *testing.T) (dir, target string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -83,11 +88,13 @@ func TestCreateShortcut(t *testing.T) {
 		t.Fatalf("createShortcut: %v", err)
 	}
 
+	// The Shell may hand back the long form of a path given in 8.3 form (C:\Users\RUNNER~1 on
+	// GitHub runners), so compare the files rather than the strings.
 	gotTarget, gotDir, gotDesc := readShortcut(t, lnk)
-	if !strings.EqualFold(gotTarget, target) {
+	if !sameFile(gotTarget, target) {
 		t.Errorf("target = %q, want %q", gotTarget, target)
 	}
-	if !strings.EqualFold(gotDir, dir) {
+	if !sameFile(gotDir, dir) {
 		t.Errorf("working directory = %q, want %q", gotDir, dir)
 	}
 	if gotDesc != "Orbit test shortcut" {
