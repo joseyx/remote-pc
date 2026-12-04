@@ -49,18 +49,25 @@ func readShortcut(t *testing.T, lnkPath string) (target, workDir, description st
 		t.Fatal(err)
 	}
 
-	get := func(name string, method uintptr, extra ...uintptr) string {
+	// The buffer address is converted to uintptr inside each SyscallN call: only there does Go keep
+	// the buffer alive and in place for the duration of the call.
+	get := func(name string, method uintptr, getPath bool) string {
 		buf := make([]uint16, windows.MAX_PATH)
-		args := append([]uintptr{uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))}, extra...)
-		r, _, _ := syscall.SyscallN(method, args...)
+		var r uintptr
+		if getPath {
+			// GetPath(pszFile, cch, pfd = NULL, fFlags = 0)
+			r, _, _ = syscall.SyscallN(method, uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0, 0)
+		} else {
+			r, _, _ = syscall.SyscallN(method, uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		}
 		if err := hresult(name, r); err != nil {
 			t.Fatal(err)
 		}
 		return windows.UTF16ToString(buf)
 	}
-	target = get("IShellLinkW.GetPath", link.vtbl.GetPath, 0, 0) // no WIN32_FIND_DATA, default flags
-	workDir = get("IShellLinkW.GetWorkingDirectory", link.vtbl.GetWorkingDirectory)
-	description = get("IShellLinkW.GetDescription", link.vtbl.GetDescription)
+	target = get("IShellLinkW.GetPath", link.vtbl.GetPath, true)
+	workDir = get("IShellLinkW.GetWorkingDirectory", link.vtbl.GetWorkingDirectory, false)
+	description = get("IShellLinkW.GetDescription", link.vtbl.GetDescription, false)
 	return target, workDir, description
 }
 

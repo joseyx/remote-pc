@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -206,8 +207,14 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 		if err != nil {
 			return err
 		}
-		*dst, _ = io.ReadAll(rc)
+		data, err := io.ReadAll(rc)
 		_ = rc.Close()
+		if err != nil {
+			// A corrupt entry (zip.ErrChecksum comes with the data read so far) must not replace a
+			// working binary; nothing has been touched yet.
+			return fmt.Errorf("failed to read %s from the archive: %w", name, err)
+		}
+		*dst = data
 	}
 
 	if len(orbitBinary) == 0 {
@@ -240,9 +247,13 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 	}
 
 	// Install or update orbitw.exe, the windowless autostart launcher. Releases before it existed
-	// do not ship it, and an install that predates it does not have it yet.
+	// do not ship it, and an install that predates it does not have it yet. orbit.exe is already
+	// updated at this point and the launcher is optional (it starts orbit.exe by name), so a
+	// failure is logged rather than reported as a failed update.
 	if len(launcherBinary) > 0 {
-		installLauncher(filepath.Join(exeDir, launcherFileName), launcherBinary)
+		if err := installLauncher(filepath.Join(exeDir, launcherFileName), launcherBinary); err != nil {
+			log.Printf("[Updater] orbit.exe was updated, but %s was not: %v", launcherFileName, err)
+		}
 	}
 
 	// Cleanup old binary if possible, ignore error if locked until process exit
@@ -251,19 +262,43 @@ func applyWindowsUpdate(exePath, exeDir string, zipData []byte) error {
 	return nil
 }
 
-// installLauncher writes orbitw.exe at path, moving the current one aside first in case it is
-// still running. On failure the previous launcher stays in place: it starts orbit.exe by name, so
-// it keeps starting the updated binary.
-func installLauncher(path string, data []byte) {
+// installLauncher puts a new orbitw.exe at path. It writes the file under a temporary name in the
+// same folder and renames it into place only once it is complete, so a failed write (a full disk,
+// say) never leaves a truncated launcher for the Run key or MigrateLegacyLauncher to pick up. The
+// current launcher is moved aside first in case it is running, and restored if the new one cannot
+// take its place.
+func installLauncher(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".orbitw-update-*")
+	if err != nil {
+		return fmt.Errorf("failed to create temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("failed to write new launcher: %w", err)
+	}
+
 	backup := ""
 	if _, err := os.Stat(path); err == nil {
 		if backup, err = moveAside(path); err != nil {
-			return
+			_ = os.Remove(tmpPath)
+			return fmt.Errorf("failed to move current launcher aside: %w", err)
 		}
 	}
-	if err := os.WriteFile(path, data, 0755); err != nil && backup != "" {
-		_ = os.Rename(backup, path)
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		if backup != "" {
+			if restoreErr := os.Rename(backup, path); restoreErr != nil {
+				return fmt.Errorf("failed to replace launcher (%w) and to restore the previous one: %v", err, restoreErr)
+			}
+		}
+		return fmt.Errorf("failed to replace launcher: %w", err)
 	}
+	return nil
 }
 
 func applyUnixUpdate(exePath, exeDir string, tarGzData []byte) error {

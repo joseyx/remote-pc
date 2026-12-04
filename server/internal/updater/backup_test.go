@@ -3,6 +3,8 @@ package updater
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -230,6 +232,81 @@ func TestApplyWindowsUpdateInstallsTheLauncher(t *testing.T) {
 					t.Errorf("orbitw.exe = %q, want %q", got, c.want)
 				}
 			}
+			assertNoLauncherTempFiles(t, dir)
+		})
+	}
+}
+
+// assertNoLauncherTempFiles checks that installLauncher removed or renamed its temporary file.
+func assertNoLauncherTempFiles(t *testing.T, dir string) {
+	t.Helper()
+	for _, n := range names(t, dir) {
+		if strings.HasPrefix(n, ".orbitw-update-") {
+			t.Errorf("temporary launcher left behind: %s", n)
+		}
+	}
+}
+
+// zipWithBadChecksum builds a release zip whose entry `bad` has a CRC-32 that does not match its
+// content, so reading it yields the data together with zip.ErrChecksum.
+func zipWithBadChecksum(t *testing.T, good map[string]string, bad, badContent string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range good {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := zw.CreateRaw(&zip.FileHeader{
+		Name:               bad,
+		Method:             zip.Store,
+		CRC32:              crc32.ChecksumIEEE([]byte(badContent)) ^ 0xFFFFFFFF,
+		CompressedSize64:   uint64(len(badContent)),
+		UncompressedSize64: uint64(len(badContent)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(badContent)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// A corrupt entry in the release zip fails the update before any executable is touched, whether
+// it is orbit.exe itself or the launcher.
+func TestApplyWindowsUpdateRejectsACorruptEntry(t *testing.T) {
+	for _, bad := range []string{"orbit.exe", "orbitw.exe"} {
+		t.Run(bad, func(t *testing.T) {
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "orbit.exe")
+			launcher := filepath.Join(dir, "orbitw.exe")
+			writeFile(t, exe, "old")
+			writeFile(t, launcher, "1.15")
+			good := map[string]string{"orbit.exe": "new", "orbitw.exe": "1.16"}
+			delete(good, bad)
+
+			err := applyWindowsUpdate(exe, dir, zipWithBadChecksum(t, good, bad, "corrupt"))
+			if !errors.Is(err, zip.ErrChecksum) {
+				t.Fatalf("applyWindowsUpdate error = %v, want zip.ErrChecksum", err)
+			}
+			if got := readFile(t, exe); got != "old" {
+				t.Errorf("orbit.exe = %q, want it untouched", got)
+			}
+			if got := readFile(t, launcher); got != "1.15" {
+				t.Errorf("orbitw.exe = %q, want it untouched", got)
+			}
+			if got := names(t, dir); strings.Join(got, ",") != "orbit.exe,orbitw.exe" {
+				t.Errorf("files after a rejected update: %v", got)
+			}
 		})
 	}
 }
@@ -260,4 +337,5 @@ func TestApplyWindowsUpdateKeepsALauncherItCannotReplace(t *testing.T) {
 	if got := readFile(t, launcher); got != "1.15" {
 		t.Errorf("orbitw.exe = %q, want the launcher that could not be replaced", got)
 	}
+	assertNoLauncherTempFiles(t, dir)
 }
