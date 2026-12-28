@@ -202,7 +202,14 @@ Brif is the pilot, so 2.0 has to work without Claude Code hooks. Aditum gets the
 
 Phase 1 comes first because every later phase reads the agent states it builds.
 
-The work is tracked on GitHub as one epic issue, "Orbit 2.0", with one sub-issue per phase and smaller sub-issues inside each. Every PR closes its own sub-issue with `Closes #N`, as the repo's PR checks already require.
+The work is tracked on GitHub in the epic [#123](https://github.com/joseyx/remote-pc/issues/123), with one sub-issue per phase and smaller sub-issues inside each. Every PR closes its own sub-issue with `Closes #N`, as the repo's PR checks already require.
+
+| Phase | Version | Issue |
+| --- | --- | --- |
+| 1. See every agent | 2.0-alpha | [#119](https://github.com/joseyx/remote-pc/issues/119) |
+| 2. Answer from one place | 2.0-beta | [#120](https://github.com/joseyx/remote-pc/issues/120) |
+| 3. Delegate | 2.0 | [#121](https://github.com/joseyx/remote-pc/issues/121) |
+| 4. Catch up | 2.1 | [#122](https://github.com/joseyx/remote-pc/issues/122) |
 
 ## Risks and open questions
 
