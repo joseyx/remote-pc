@@ -69,7 +69,7 @@ func TestCheckAntigravity(t *testing.T) {
 	}
 
 	exe := filepath.Join(t.TempDir(), "orbit.exe")
-	if err := os.WriteFile(exe, nil, 0o600); err != nil {
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(path); err != nil {
@@ -85,10 +85,14 @@ func TestCheckAntigravity(t *testing.T) {
 	// An entry under Orbit's name that can't run Orbit's MCP server is not a registration.
 	missing := filepath.Join(t.TempDir(), "orbit.exe")
 	helper := filepath.Join(t.TempDir(), "helper.exe")
-	if err := os.WriteFile(helper, nil, 0o600); err != nil {
+	if err := os.WriteFile(helper, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, entry := range map[string]string{
+	folder := filepath.Join(t.TempDir(), "orbit.exe")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]string{
 		"null":               `null`,
 		"a string":           `"orbit.exe mcp"`,
 		"an empty object":    `{}`,
@@ -99,7 +103,17 @@ func TestCheckAntigravity(t *testing.T) {
 		"a name not on PATH": `{"command": "orbit-not-on-path", "args": ["mcp"]}`,
 		"a missing program":  `{"command": "no-existe", "args": ["mcp"]}`,
 		"another program":    `{"command": ` + quoteJSON(t, helper) + `, "args": ["mcp"]}`,
-	} {
+		"a folder":           `{"command": ` + quoteJSON(t, folder) + `, "args": ["mcp"]}`,
+	}
+	if runtime.GOOS != "windows" {
+		// Unix runs only a file that has permission to run.
+		noExec := filepath.Join(t.TempDir(), "orbit")
+		if err := os.WriteFile(noExec, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		entries["a file not allowed to run"] = `{"command": ` + quoteJSON(t, noExec) + `, "args": ["mcp"]}`
+	}
+	for name, entry := range entries {
 		if err := os.WriteFile(path, []byte(`{"mcpServers": {"orbit": `+entry+`}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}

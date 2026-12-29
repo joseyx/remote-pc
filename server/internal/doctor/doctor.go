@@ -383,13 +383,10 @@ func checkAntigravityAt(home string, installed bool) CheckItem {
 	return item
 }
 
-// commandExists reports whether an MCP server's command can be started: a path must name a file
-// that exists, and a bare name must be found on PATH, as the client that starts it would.
+// commandExists reports whether an MCP server's command can be started, as the client that starts
+// it would find it: a path must name a program (a file, not a folder, and on Unix one allowed to
+// run), and a bare name must be such a program on PATH. exec.LookPath checks both.
 func commandExists(command string) bool {
-	if filepath.IsAbs(command) || strings.ContainsAny(command, `/\`) {
-		_, err := os.Stat(command)
-		return err == nil
-	}
 	_, err := exec.LookPath(command)
 	return err == nil
 }
