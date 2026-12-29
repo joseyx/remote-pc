@@ -121,6 +121,27 @@ func TestDetectAgentFromSession(t *testing.T) {
 	}
 }
 
+func TestLaunchCommand(t *testing.T) {
+	cases := []struct {
+		role, cmd, want string
+	}{
+		{"agy", "agy", AgyCommand},
+		{"AGY", " agy ", AgyCommand},
+		{"agy", "agy --mode accept-edits", "agy --mode accept-edits"}, // its own flags win
+		{"shell", "agy", "agy"},                                       // not an agent terminal
+		{"claude", "claude", "claude"},
+		{"shell", "powershell.exe", "powershell.exe"},
+	}
+	for _, tc := range cases {
+		if got := LaunchCommand(tc.role, tc.cmd); got != tc.want {
+			t.Errorf("LaunchCommand(%q, %q) = %q, want %q", tc.role, tc.cmd, got, tc.want)
+		}
+	}
+	if got := DetectAgentFromCommand(AgyCommand); got != AgentAgy {
+		t.Errorf("AgyCommand must still be detected as agy (allowed-agents check), got %q", got)
+	}
+}
+
 func TestWorkspaceAllowedAgentsPersistence(t *testing.T) {
 	tmpDir := t.TempDir()
 	wsDir := filepath.Join(tmpDir, "repo")

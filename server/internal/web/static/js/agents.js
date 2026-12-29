@@ -24,6 +24,9 @@ function agentStateInfo(state) {
 function agentStateDetail(s) {
     switch (s.stateReason) {
         case 'hook_tool': return s.agentTool ? `usando ${s.agentTool}` : 'usando una herramienta';
+        case 'hook_prompt':
+            if (s.agentTool === 'ask_question') return 'te hizo una pregunta';
+            return s.agentTool ? `pide permiso para ${s.agentTool}` : 'espera tu respuesta';
         case 'hook_running': return 'pensando';
         case 'hook_turn_ended': return 'terminó su turno';
         case 'hook_error': return s.stateDetail ? `error: ${s.stateDetail}` : 'terminó con un error';

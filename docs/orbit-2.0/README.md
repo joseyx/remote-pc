@@ -58,7 +58,7 @@ Every state except Offline puts the bubble in your inbox. Answering, instructing
 Signals, from most to least trusted:
 
 1. **Agent report (MCP).** A new tool, `report_status(state, summary)`, that the agent calls when it starts, gets blocked and finishes. It carries the meaning: "adding retries to the scraper, 3 of 5 criteria done". The run brief tells the agent to call it.
-2. **Agent hooks, where the CLI has them.** Claude Code's Stop and Notification hooks say exactly when a turn ends and when a permission prompt opens. Antigravity's equivalent still needs checking.
+2. **Agent hooks, where the CLI has them.** Claude Code's Stop and Notification hooks say exactly when a turn ends and when a permission prompt opens. The Antigravity CLI hooks Orbit installs (SessionStart, PreInvocation, PreToolUse, PostToolUse, Stop) say when a turn and each tool call start and end, but no agy hook reports a permission request. Orbit reads that from the terminal instead: agy's spinner redraws about every 0.1 s while it thinks or runs a command, and at a permission prompt or a question it goes silent with the tool call still pending. A pending tool call over 4 s of silence therefore means Needs you (measured with agy 1.6.5). Orbit starts agy with `--mode auto`, so agy only asks about the calls it doesn't judge safe.
 3. **Agent transcript, where the CLI writes one.** Claude Code keeps a session log on disk. Eco reads it to tell "turn ended" from "quiet while thinking".
 4. **Terminal output, for every agent.** Output in the last few seconds means Working. Quiet, with the last lines matching that agent's prompt pattern, means Needs you. Quiet with no match means Waiting. Patterns are kept per agent (`claude`, `agy`), so a new CLI only needs a new pattern set.
 

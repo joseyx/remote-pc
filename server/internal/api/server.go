@@ -881,6 +881,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if req.Role == "" {
 		req.Role = "shell"
 	}
+	req.Command = bubble.LaunchCommand(req.Role, req.Command) // the Cockpit sends a bare "agy"
 
 	if req.BubbleID != "" {
 		if b, ok := s.bubbleMgr.GetBubble(req.BubbleID); ok && b != nil {
@@ -1225,7 +1226,7 @@ func (s *Server) spawnBubbleSession(b *bubble.Bubble, sessionRole string) {
 	case bubble.AgentClaude:
 		cmd = "claude"
 	case bubble.AgentAgy:
-		cmd = "agy"
+		cmd = bubble.AgyCommand
 	}
 	sName := fmt.Sprintf("%s (%s)", b.Name, role)
 	sess, err := s.manager.CreateBubbleSession(sName, b.Path, cmd, b.ID, role, 120, 30)
