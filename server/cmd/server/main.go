@@ -202,6 +202,12 @@ func main() {
 			}
 		}
 	}
+	// The daemon hosts many terminals, so no terminal ID is its own. One inherited from the Orbit
+	// terminal it was started in would reach terminals opened through the in-process PTY fallback,
+	// which inherit this environment, and their hooks would report a terminal this daemon does not
+	// know. Without it they report none and are matched by bubble. Each pty-host sets its own.
+	_ = os.Unsetenv(pty.SessionIDEnv)
+
 	manager := session.NewManager(cfg.MaxHistoryKB, sessionsFile)
 	if err := manager.RestoreSessions(); err != nil {
 		log.Printf("Warning: failed to restore previous sessions: %v", err)

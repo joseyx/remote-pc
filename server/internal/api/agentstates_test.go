@@ -73,6 +73,22 @@ func TestConversationsBySession(t *testing.T) {
 		}
 	})
 
+	t.Run("a bubble guess never takes a terminal from the conversation that names it", func(t *testing.T) {
+		// s0 (opened before terminal IDs) just closed after its last event; s1 is now the only agy
+		// terminal of the bubble, so s0's newer conversation would be guessed onto it.
+		closed := agentTerm("s0", "b1", "agy", `C:\w\b1`, base)
+		closed.IsRunning = false
+		infos := []*session.SessionInfo{closed, agentTerm("s1", "b1", "agy", `C:\w\b1`, base)}
+		convs := []AgentConversation{ // newest first
+			conv("from-s0", "", "b1", `C:\w\b1`, base.Add(2*time.Minute)),
+			conv("from-s1", "s1", "b1", `C:\w\b1`, base.Add(time.Minute)),
+		}
+		got := conversationsBySession(infos, convs)
+		if len(got) != 1 || got["s1"].ConversationID != "from-s1" {
+			t.Fatalf("want from-s1 on s1, got %+v", got)
+		}
+	})
+
 	t.Run("each terminal keeps its newest conversation", func(t *testing.T) {
 		infos := []*session.SessionInfo{agentTerm("s1", "b1", "agy", `C:\w\b1`, base)}
 		convs := []AgentConversation{ // newest first, as agentStore.list returns them

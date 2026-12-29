@@ -29,26 +29,33 @@ func agentRole(info *session.SessionInfo) string {
 // before Orbit set that ID is matched by its bubble, if the bubble has a single running terminal
 // of that agent (or a single one in the same folder). Each terminal keeps its newest conversation
 // (convs come newest first), and never one older than the terminal itself.
+//
+// Conversations that name their terminal are placed first: a bubble guess must never take a
+// terminal from the conversation that reports from inside it (an older terminal's agent that just
+// closed would otherwise leave the bubble with one terminal and claim it).
 func conversationsBySession(infos []*session.SessionInfo, convs []AgentConversation) map[string]AgentConversation {
 	byID := make(map[string]*session.SessionInfo, len(infos))
 	for _, in := range infos {
 		byID[in.ID] = in
 	}
 	out := make(map[string]AgentConversation)
-	for _, c := range convs {
-		var target *session.SessionInfo
-		switch {
-		case c.SessionID != "":
-			// A terminal of another Orbit (a dev build reporting here) is never guessed by bubble.
-			target = byID[c.SessionID]
-		case c.BubbleID != "":
-			target = soleAgentTerminal(infos, c)
-		}
+	place := func(c AgentConversation, target *session.SessionInfo) {
 		if target == nil || c.UpdatedAt.Before(target.CreatedAt) {
-			continue
+			return
 		}
 		if _, taken := out[target.ID]; !taken {
 			out[target.ID] = c
+		}
+	}
+	for _, c := range convs {
+		// A terminal of another Orbit (a dev build reporting here) is never guessed by bubble.
+		if c.SessionID != "" {
+			place(c, byID[c.SessionID])
+		}
+	}
+	for _, c := range convs {
+		if c.SessionID == "" && c.BubbleID != "" {
+			place(c, soleAgentTerminal(infos, c))
 		}
 	}
 	return out
@@ -114,8 +121,12 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 	}
 }
 
-// listSessionsWithAgentStates is the terminal list the API serves.
+// listSessionsWithAgentStates is the terminal list the API serves. One listing at a time, from the
+// snapshot to the prune: a listing that took its snapshot before a terminal opened must not prune
+// the tracker after a newer listing recorded that terminal, which would restart its "since".
 func (s *Server) listSessionsWithAgentStates() []*session.SessionInfo {
+	s.agentStatesMu.Lock()
+	defer s.agentStatesMu.Unlock()
 	infos := s.manager.ListSessions()
 	s.fillAgentStates(infos, time.Now(), true)
 	return infos

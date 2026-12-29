@@ -69,9 +69,10 @@ type Server struct {
 
 	notesMgr *notes.Manager
 
-	agents       *agentStore
-	agentTracker *agentstate.Tracker
-	agentWatcher *agentStateWatcher
+	agents        *agentStore
+	agentTracker  *agentstate.Tracker
+	agentStatesMu sync.Mutex // one terminal listing at a time, see listSessionsWithAgentStates
+	agentWatcher  *agentStateWatcher
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {

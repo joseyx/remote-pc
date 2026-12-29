@@ -435,7 +435,14 @@ async function updateBubbleSessionsUI() {
     } else {
         // Don't tear down a socket that is still CONNECTING: that rebuilt xterm and replayed history twice.
         if (currentConnectedSessionId !== activeBubbleSession.id || !termObj || !isTermWsAlive(termWs)) {
-            connectToSession(activeBubbleSession.id);
+            if (activeTab !== 'terminal' && currentConnectedSessionId === activeBubbleSession.id) {
+                // A list refresh (an agent changing state does it every few seconds) must not pull the
+                // user out of Git/Preview to revive a dropped socket: the backoff reconnect waits for
+                // the terminal tab, and showing that tab reconnects.
+                scheduleTerminalReconnect(activeBubbleSession.id);
+            } else {
+                connectToSession(activeBubbleSession.id);
+            }
         }
     }
 
