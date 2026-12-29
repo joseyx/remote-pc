@@ -22,17 +22,29 @@ import (
 	"orbit/internal/pty"
 )
 
+const (
+	// ActivityWorkingWindow defines how recently a running session must have emitted PTY output
+	// to be considered actively working rather than idle.
+	ActivityWorkingWindow = 4 * time.Second
+
+	ActivityStateWorking = "working"
+	ActivityStateIdle    = "idle"
+	ActivityStateExited  = "exited"
+)
+
 type SessionInfo struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Cwd       string    `json:"cwd"`
-	Command   string    `json:"command"`
-	PID       int       `json:"pid"`
-	IsRunning bool      `json:"isRunning"`
-	ExitCode  int       `json:"exitCode"`
-	CreatedAt time.Time `json:"createdAt"`
-	BubbleID  string    `json:"bubbleId,omitempty"`
-	Role      string    `json:"role,omitempty"` // "claude", "server", "shell"
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Cwd           string     `json:"cwd"`
+	Command       string     `json:"command"`
+	PID           int        `json:"pid"`
+	IsRunning     bool       `json:"isRunning"`
+	ExitCode      int        `json:"exitCode"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	BubbleID      string     `json:"bubbleId,omitempty"`
+	Role          string     `json:"role,omitempty"` // "claude", "agy", "server", "shell"
+	LastOutputAt  *time.Time `json:"lastOutputAt,omitempty"`
+	ActivityState string     `json:"activityState"` // "working", "idle", "exited"
 }
 
 type StoredSession struct {
@@ -68,11 +80,14 @@ type Session struct {
 
 	pty pty.PTY
 
-	mu        sync.RWMutex
-	buffer    *ringBuffer
-	listeners map[chan []byte]struct{}
-	onWrite   func()
-	onExit    func() // notified once the process exits
+	mu             sync.RWMutex
+	buffer         *ringBuffer
+	listeners      map[chan []byte]struct{}
+	onWrite        func()
+	onExit         func() // notified once the process exits
+	onActivity     func() // notified on working <-> idle transitions
+	lastOutputUnix atomic.Int64
+	wasWorking     atomic.Bool
 }
 
 // ringBuffer stores recent terminal history up to maxSize, plus the terminal modes set by all
@@ -210,7 +225,8 @@ type Manager struct {
 
 	// onChange is notified after a session is created, renamed, deleted or exits (never on output),
 	// so the Cockpit can refresh its terminal list at once. It must not block.
-	onChange atomic.Pointer[func()]
+	onChange   atomic.Pointer[func()]
+	onActivity atomic.Pointer[func()]
 }
 
 func NewManager(maxHistoryKB int, statePath ...string) *Manager {
@@ -233,15 +249,22 @@ func NewManager(maxHistoryKB int, statePath ...string) *Manager {
 		stopTicker:   make(chan struct{}),
 	}
 
-	// Periodic buffer flush every 15 seconds (only when dirty to eliminate disk thrashing)
+	// Single background ticker: checks working->idle activity transitions every 1s
+	// and flushes dirty session state every 30s to eliminate disk thrashing.
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
+		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
+		ticks := 0
 		for {
 			select {
 			case <-ticker.C:
-				if m.dirty.Swap(false) {
-					_ = m.SaveState()
+				ticks++
+				m.checkActivityTransitions(time.Now())
+				if ticks >= 30 {
+					ticks = 0
+					if m.dirty.Swap(false) {
+						_ = m.SaveState()
+					}
 				}
 			case <-m.stopTicker:
 				return
@@ -369,6 +392,7 @@ func (m *Manager) CreateBubbleSession(name, cwd, command, bubbleID, role string,
 		listeners:  make(map[chan []byte]struct{}),
 		onWrite:    func() { m.dirty.Store(true) },
 		onExit:     m.notifyChange,
+		onActivity: m.notifyActivity,
 	}
 
 	m.mu.Lock()
@@ -394,6 +418,40 @@ func (m *Manager) SetOnChange(fn func()) {
 func (m *Manager) notifyChange() {
 	if fn := m.onChange.Load(); fn != nil {
 		(*fn)()
+	}
+}
+
+// SetOnActivity registers the callback notified when a session transitions between working and idle.
+func (m *Manager) SetOnActivity(fn func()) {
+	m.onActivity.Store(&fn)
+}
+
+func (m *Manager) notifyActivity() {
+	if fn := m.onActivity.Load(); fn != nil {
+		(*fn)()
+	}
+}
+
+// checkActivityTransitions detects sessions whose recent PTY output window has elapsed
+// and notifies listeners once as they settle from working -> idle.
+func (m *Manager) checkActivityTransitions(now time.Time) {
+	m.mu.RLock()
+	sessions := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		sessions = append(sessions, s)
+	}
+	m.mu.RUnlock()
+
+	transitioned := false
+	for _, s := range sessions {
+		if s.wasWorking.Load() && s.ActivityStateAt(now) != ActivityStateWorking {
+			if s.wasWorking.CompareAndSwap(true, false) {
+				transitioned = true
+			}
+		}
+	}
+	if transitioned {
+		m.notifyActivity()
 	}
 }
 
@@ -609,6 +667,7 @@ func (m *Manager) RestoreSessions() error {
 						listeners:  make(map[chan []byte]struct{}),
 						onWrite:    func() { m.dirty.Store(true) },
 						onExit:     m.notifyChange,
+						onActivity: m.notifyActivity,
 					}
 
 					m.sessions[s.ID] = s
@@ -671,6 +730,7 @@ func (m *Manager) RestoreSessions() error {
 			listeners:  make(map[chan []byte]struct{}),
 			onWrite:    func() { m.dirty.Store(true) },
 			onExit:     m.notifyChange,
+			onActivity: m.notifyActivity,
 		}
 
 		m.sessions[s.ID] = s
@@ -696,6 +756,7 @@ func (s *Session) readLoop() {
 
 			// Append to history buffer
 			s.buffer.Write(data)
+			s.markOutput(time.Now())
 			if s.onWrite != nil {
 				s.onWrite()
 			}
@@ -727,6 +788,7 @@ func (s *Session) waitLoop() {
 	s.IsRunning = false
 	s.ExitCode = code
 	s.mu.Unlock()
+	s.wasWorking.Store(false)
 	if s.onExit != nil {
 		s.onExit()
 	}
@@ -826,11 +888,98 @@ func (s *Session) Close() error {
 	return s.pty.Close()
 }
 
-func (s *Session) ToInfo() *SessionInfo {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// markOutput records PTY output activity and notifies once on idle -> working transitions.
+func (s *Session) markOutput(now time.Time) {
+	s.lastOutputUnix.Store(now.UnixNano())
+	if !s.wasWorking.Swap(true) && s.onActivity != nil {
+		s.onActivity()
+	}
+}
 
-	return &SessionInfo{
+// ActivityStateAt reports whether the session is actively emitting output ("working"),
+// waiting/quiet ("idle"), or stopped ("exited") at the given timestamp.
+func (s *Session) ActivityStateAt(now time.Time) string {
+	s.mu.RLock()
+	running := s.IsRunning
+	s.mu.RUnlock()
+	if !running {
+		return ActivityStateExited
+	}
+	last := s.lastOutputUnix.Load()
+	if last > 0 && now.Sub(time.Unix(0, last)) <= ActivityWorkingWindow {
+		return ActivityStateWorking
+	}
+	return ActivityStateIdle
+}
+
+// CleanTailLines strips ANSI escape sequences and returns up to maxLines non-empty
+// trailing lines from a terminal history snippet.
+func CleanTailLines(raw []byte, maxLines int) []string {
+	if len(raw) == 0 || maxLines <= 0 {
+		return nil
+	}
+	cleaned := stripANSI(raw)
+	rawLines := strings.Split(cleaned, "\n")
+	lines := make([]string, 0, len(rawLines))
+	for _, line := range rawLines {
+		// Handle carriage return overwrites on a single terminal line (e.g. spinners/progress)
+		if idx := strings.LastIndexByte(line, '\r'); idx >= 0 {
+			line = line[idx+1:]
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return lines
+}
+
+func stripANSI(b []byte) string {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] == 0x1b {
+			if i+1 >= len(b) {
+				break
+			}
+			next := b[i+1]
+			switch next {
+			case '[': // CSI sequence: ESC [ ... final byte 0x40..0x7E
+				i += 2
+				for i < len(b) && (b[i] < 0x40 || b[i] > 0x7e) {
+					i++
+				}
+			case ']': // OSC sequence: ESC ] ... BEL or ST (ESC \)
+				i += 2
+				for i < len(b) {
+					if b[i] == 0x07 {
+						break
+					}
+					if b[i] == 0x1b && i+1 < len(b) && b[i+1] == '\\' {
+						i++
+						break
+					}
+					i++
+				}
+			default: // Two-byte ESC sequence
+				i++
+			}
+			continue
+		}
+		if b[i] < 0x20 && b[i] != '\n' && b[i] != '\r' && b[i] != '\t' {
+			continue
+		}
+		out = append(out, b[i])
+	}
+	return string(out)
+}
+
+func (s *Session) ToInfo() *SessionInfo {
+	now := time.Now()
+	s.mu.RLock()
+	info := &SessionInfo{
 		ID:        s.ID,
 		Name:      s.Name,
 		Cwd:       s.Cwd,
@@ -842,6 +991,21 @@ func (s *Session) ToInfo() *SessionInfo {
 		BubbleID:  s.BubbleID,
 		Role:      s.Role,
 	}
+	s.mu.RUnlock()
+
+	last := s.lastOutputUnix.Load()
+	if last > 0 {
+		t := time.Unix(0, last)
+		info.LastOutputAt = &t
+	}
+	if !info.IsRunning {
+		info.ActivityState = ActivityStateExited
+	} else if last > 0 && now.Sub(time.Unix(0, last)) <= ActivityWorkingWindow {
+		info.ActivityState = ActivityStateWorking
+	} else {
+		info.ActivityState = ActivityStateIdle
+	}
+	return info
 }
 
 func (m *Manager) GetSession(id string) (*Session, bool) {

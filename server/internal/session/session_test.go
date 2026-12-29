@@ -430,3 +430,79 @@ func TestManager_NotifiesLifecycleChangesButNotOutput(t *testing.T) {
 	}
 	waitFor(4, "delete")
 }
+
+func TestSession_ActivityTransitionsAndToInfo(t *testing.T) {
+	tempDir := t.TempDir()
+	mgr := NewManager(64, filepath.Join(tempDir, "state.json"))
+	defer func() {
+		if mgr.stopTicker != nil {
+			close(mgr.stopTicker)
+		}
+	}()
+
+	var activityEvents atomic.Int32
+	mgr.SetOnActivity(func() { activityEvents.Add(1) })
+
+	s := &Session{
+		ID:         "act-1",
+		Name:       "Claude Task",
+		Role:       "claude",
+		IsRunning:  true,
+		buffer:     newRingBuffer(64 * 1024),
+		listeners:  make(map[chan []byte]struct{}),
+		onActivity: mgr.notifyActivity,
+	}
+	mgr.mu.Lock()
+	mgr.sessions[s.ID] = s
+	mgr.mu.Unlock()
+
+	now := time.Now()
+	if got := s.ActivityStateAt(now); got != ActivityStateIdle {
+		t.Fatalf("initial running session without output: want %q, got %q", ActivityStateIdle, got)
+	}
+
+	// Burst of output triggers only one idle -> working transition
+	s.markOutput(now)
+	s.markOutput(now.Add(500 * time.Millisecond))
+	if activityEvents.Load() != 1 {
+		t.Fatalf("expected 1 activity notification for burst, got %d", activityEvents.Load())
+	}
+	if got := s.ActivityStateAt(now.Add(2 * time.Second)); got != ActivityStateWorking {
+		t.Fatalf("within working window: want %q, got %q", ActivityStateWorking, got)
+	}
+
+	// ToInfo reflects working right after output
+	info := s.ToInfo()
+	if info.ActivityState != ActivityStateWorking || info.LastOutputAt == nil {
+		t.Fatalf("ToInfo after output: got state=%q lastOutputAt=%v", info.ActivityState, info.LastOutputAt)
+	}
+
+	// Advancing past ActivityWorkingWindow transitions working -> idle once
+	later := now.Add(ActivityWorkingWindow + time.Second)
+	mgr.checkActivityTransitions(later)
+	if activityEvents.Load() != 2 {
+		t.Fatalf("expected 2nd activity notification on working->idle, got %d", activityEvents.Load())
+	}
+	mgr.checkActivityTransitions(later.Add(time.Second))
+	if activityEvents.Load() != 2 {
+		t.Fatalf("repeated idle check should not emit duplicate notification, got %d", activityEvents.Load())
+	}
+
+	s.mu.Lock()
+	s.IsRunning = false
+	s.mu.Unlock()
+	if got := s.ActivityStateAt(later); got != ActivityStateExited {
+		t.Fatalf("stopped session: want %q, got %q", ActivityStateExited, got)
+	}
+}
+
+func TestCleanTailLines_StripsANSIAndCarriageReturns(t *testing.T) {
+	raw := []byte("\x1b[32mReading files...\x1b[0m\r\n\x1b]0;Window Title\x07\x1b[1;34mThinking\x1b[0m\rFinal step done!\n\n  Editing server.go  \n")
+	lines := CleanTailLines(raw, 2)
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 lines, got %d (%v)", len(lines), lines)
+	}
+	if lines[0] != "Final step done!" || lines[1] != "Editing server.go" {
+		t.Fatalf("unexpected cleaned lines: %#v", lines)
+	}
+}

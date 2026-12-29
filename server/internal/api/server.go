@@ -82,6 +82,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 	bubbleMgr.SetOnChange(func() { events.publish(eventKindBubbles) })
 	bubbleMgr.SetOnWorkspacesChange(func() { events.publish(eventKindWorkspaces) })
 	manager.SetOnChange(func() { events.publish(eventKindSessions) })
+	manager.SetOnActivity(func() { events.publish(eventKindSessions) })
 
 	calendarMgr := calendar.NewManager(filepath.Join(dataDir, "calendar_notes"))
 	clickupStore, clickupPoller := newClickUpPoller(dataDir, pluginMgr, calendarMgr, events)
@@ -928,11 +929,13 @@ func (s *Server) handleGetSessionHistory(w http.ResponseWriter, r *http.Request)
 	if len(hist) < tailLen {
 		tailLen = len(hist)
 	}
+	tail := hist[len(hist)-tailLen:]
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"id":      id,
-		"snippet": string(hist[len(hist)-tailLen:]),
-		"length":  len(hist),
+		"id":         id,
+		"snippet":    string(tail),
+		"cleanLines": session.CleanTailLines(tail, 4),
+		"length":     len(hist),
 	})
 }
 
