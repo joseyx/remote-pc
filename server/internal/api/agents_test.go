@@ -67,6 +67,10 @@ func TestAgentHookEvents_RequireAuthAndValidPayload(t *testing.T) {
 	if rec := postHookEvent(t, routes, "test-secret-token", ev); rec.Code != http.StatusNoContent {
 		t.Fatalf("valid event: %d: %s", rec.Code, rec.Body.String())
 	}
+	claude := agenthook.Event{Agent: agenthook.AgentClaude, Event: "PermissionRequest", ConversationID: "abc123", Tool: "Bash"}
+	if rec := postHookEvent(t, routes, "test-secret-token", claude); rec.Code != http.StatusNoContent {
+		t.Fatalf("claude event: %d: %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestAgentHookEvents_FollowATurn(t *testing.T) {
@@ -127,6 +131,63 @@ func TestAgentHookEvents_FollowATurn(t *testing.T) {
 	send(5, agenthook.Event{Event: "PreInvocation"})
 	if c := state(); !c.TurnStartedAt.Equal(t0.Add(4*time.Second)) || c.SessionID != "sess-1" {
 		t.Fatalf("want the turn started at the first PreInvocation and the terminal kept: %+v", c)
+	}
+}
+
+func TestAgentStore_FollowsAClaudeTurn(t *testing.T) {
+	st := newAgentStore(10)
+	t0 := time.Now().Add(-time.Minute)
+	i := 0
+	send := func(ev agenthook.Event) AgentConversation {
+		ev.Agent, ev.ConversationID, ev.At = agenthook.AgentClaude, "abc123", t0.Add(time.Duration(i)*time.Second)
+		i++
+		return st.apply(ev, "")
+	}
+	check := func(c AgentConversation, step, state, tool string) {
+		t.Helper()
+		if c.HookState != state || c.PendingTool != tool {
+			t.Fatalf("%s: want %s/%q, got %+v", step, state, tool, c)
+		}
+	}
+
+	check(send(agenthook.Event{Event: "SessionStart", Source: "startup"}), "a new session waits at its prompt", agentstate.HookTurnEnded, "")
+	c := send(agenthook.Event{Event: "UserPromptSubmit"})
+	check(c, "the prompt starts a turn", agentstate.HookRunning, "")
+	if !c.TurnStartedAt.Equal(t0.Add(time.Second)) {
+		t.Fatalf("the turn starts with the prompt: %+v", c)
+	}
+	check(send(agenthook.Event{Event: "PreToolUse", Tool: "Bash"}), "PreToolUse", agentstate.HookToolPending, "Bash")
+	opened := send(agenthook.Event{Event: "PermissionRequest", Tool: "Bash"})
+	check(opened, "the dialog opens", agentstate.HookPrompt, "Bash")
+	if c := send(agenthook.Event{Event: "Notification", NotificationType: "permission_prompt"}); !c.UpdatedAt.Equal(opened.UpdatedAt) || c.LastEvent != "PermissionRequest" {
+		t.Fatalf("the reminder of an open prompt must not move its time: %+v", c)
+	}
+	check(send(agenthook.Event{Event: "PostToolUse", Tool: "Read"}), "a parallel tool finishing", agentstate.HookPrompt, "Bash")
+	check(send(agenthook.Event{Event: "PostToolUse", Tool: "Bash"}), "the prompted tool finishing", agentstate.HookRunning, "")
+	check(send(agenthook.Event{Event: "SessionStart", Source: "compact"}), "a compaction mid-turn", agentstate.HookRunning, "")
+
+	c = send(agenthook.Event{Event: "PostToolUseFailure", Tool: "Bash", Error: "exit 1"})
+	if c.HookState != agentstate.HookRunning || c.LastError != "exit 1" {
+		t.Fatalf("a failed tool keeps the turn going: %+v", c)
+	}
+	send(agenthook.Event{Event: "PreToolUse", Tool: "Edit"})
+	check(send(agenthook.Event{Event: "Notification", NotificationType: "permission_prompt"}), "the late permission notification", agentstate.HookPrompt, "Edit")
+	check(send(agenthook.Event{Event: "PostToolUse", Tool: "Edit"}), "Edit ran", agentstate.HookRunning, "")
+	check(send(agenthook.Event{Event: "Notification", NotificationType: "auth_success"}), "another notification", agentstate.HookRunning, "")
+	check(send(agenthook.Event{Event: "Notification", NotificationType: "elicitation_dialog"}), "an MCP question", agentstate.HookPrompt, "")
+
+	c = send(agenthook.Event{Event: "StopFailure"})
+	if c.HookState != agentstate.HookTurnEnded || c.LastError == "" {
+		t.Fatalf("a turn ended by an API error must carry an error: %+v", c)
+	}
+	send(agenthook.Event{Event: "UserPromptSubmit"})
+	c = send(agenthook.Event{Event: "Interrupt", TerminationReason: "permission_denied"})
+	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "permission_denied" || c.LastError != "" {
+		t.Fatalf("an interrupted turn ends without an error: %+v", c)
+	}
+	c = send(agenthook.Event{Event: "SessionStart", Source: "clear"})
+	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "" {
+		t.Fatalf("/clear leaves a fresh prompt: %+v", c)
 	}
 }
 

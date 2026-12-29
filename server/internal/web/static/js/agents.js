@@ -25,7 +25,9 @@ function agentStateDetail(s) {
     switch (s.stateReason) {
         case 'hook_tool': return s.agentTool ? `usando ${s.agentTool}` : 'usando una herramienta';
         case 'hook_prompt':
-            if (s.agentTool === 'ask_question') return 'te hizo una pregunta';
+            // agy's ask_question and Claude Code's AskUserQuestion are questions, not permissions.
+            if (s.agentTool === 'ask_question' || s.agentTool === 'AskUserQuestion') return 'te hizo una pregunta';
+            if (s.agentTool === 'ExitPlanMode') return 'quiere que apruebes su plan';
             return s.agentTool ? `pide permiso para ${s.agentTool}` : 'espera tu respuesta';
         case 'hook_running': return 'pensando';
         case 'hook_turn_ended': return 'terminó su turno';

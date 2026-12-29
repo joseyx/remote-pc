@@ -62,6 +62,10 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		st.evictLocked(key)
 	} else if ev.At.Before(c.UpdatedAt) {
 		return *c
+	} else if ev.Event == "Notification" && ev.NotificationType == "permission_prompt" && c.HookState == agentstate.HookPrompt {
+		// Claude Code repeats a prompt still open after about 6 s: the prompt keeps its time, which
+		// is when the wait started and what tells its dialog apart from the user answering it.
+		return *c
 	}
 	if ev.SessionID != "" {
 		c.SessionID = ev.SessionID
@@ -79,15 +83,42 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	c.UpdatedAt = ev.At
 	prev := c.HookState
 	switch ev.Event {
-	case "SessionStart", "PreInvocation", "UserPromptSubmit":
+	case "SessionStart":
+		switch {
+		case ev.Agent != agenthook.AgentClaude:
+			c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
+		case ev.Source != "compact":
+			// Claude Code starts (or resumes, or clears) at its prompt, waiting for the user. A
+			// compaction can happen mid-turn, so it changes nothing.
+			c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle, c.LastError = agentstate.HookTurnEnded, "", "", nil, ""
+		}
+	case "PreInvocation", "UserPromptSubmit":
 		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
 	case "PreToolUse":
 		c.HookState, c.PendingTool = agentstate.HookToolPending, ev.Tool
-	case "PostToolUse":
-		c.HookState, c.PendingTool, c.LastError = agentstate.HookRunning, "", ev.Error
-	case "Stop":
+	case "PermissionRequest":
+		c.HookState, c.PendingTool = agentstate.HookPrompt, ev.Tool
+	case "Notification":
+		// Claude Code: a permission prompt that waited about 6 s (the fallback for a missed
+		// PermissionRequest), or an MCP server asking the user a question.
+		switch ev.NotificationType {
+		case "permission_prompt":
+			c.HookState = agentstate.HookPrompt
+		case "elicitation_dialog":
+			c.HookState, c.PendingTool = agentstate.HookPrompt, ""
+		}
+	case "PostToolUse", "PostToolUseFailure":
+		// Tools can run in parallel: one finishing does not answer a prompt shown for another.
+		if prev != agentstate.HookPrompt || ev.Tool == "" || ev.Tool == c.PendingTool {
+			c.HookState, c.PendingTool = agentstate.HookRunning, ""
+		}
+		c.LastError = ev.Error
+	case "Stop", "StopFailure", "Interrupt":
 		c.HookState, c.PendingTool = agentstate.HookTurnEnded, ""
 		c.TerminationReason, c.FullyIdle, c.LastError = ev.TerminationReason, ev.FullyIdle, ev.Error
+		if ev.Event == "StopFailure" && c.LastError == "" {
+			c.LastError = "el turno terminó por un error de la API"
+		}
 	}
 	if c.HookState == "" {
 		c.HookState = agentstate.HookRunning
@@ -138,7 +169,7 @@ func (s *Server) handleAgentHookEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "evento de hook inválido")
 		return
 	}
-	if ev.Agent != agenthook.AgentAgy {
+	if ev.Agent != agenthook.AgentAgy && ev.Agent != agenthook.AgentClaude {
 		writeJSONError(w, http.StatusBadRequest, "agente desconocido")
 		return
 	}

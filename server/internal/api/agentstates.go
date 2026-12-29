@@ -18,7 +18,7 @@ const agentStateWatchInterval = 5 * time.Second
 // agentRole is the agent CLI an agent terminal was opened for, or "" for other terminals.
 func agentRole(info *session.SessionInfo) string {
 	switch info.Role {
-	case "claude", agenthook.AgentAgy: // an agy terminal's role is the hook's agent name
+	case agenthook.AgentClaude, agenthook.AgentAgy: // a terminal's role is the hook's agent name
 		return info.Role
 	}
 	return ""
