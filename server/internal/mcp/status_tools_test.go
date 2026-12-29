@@ -48,7 +48,11 @@ func chdirTemp(t *testing.T, port, token string) string {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chdir(prev) })
+	t.Cleanup(func() {
+		if err := os.Chdir(prev); err != nil {
+			t.Errorf("could not go back to %s: %v", prev, err)
+		}
+	})
 	return dir
 }
 
@@ -66,9 +70,11 @@ func TestReportStatus_SendsTheTerminalAndFolder(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		if err := json.NewEncoder(w).Encode(map[string]string{
 			"sessionId": got["sessionId"], "name": "claude 1", "bubbleId": "brif-reintentos", "state": got["state"], "summary": got["summary"],
-		})
+		}); err != nil {
+			t.Errorf("could not answer the report: %v", err)
+		}
 	}))
 	defer ts.Close()
 	u, err := url.Parse(ts.URL)

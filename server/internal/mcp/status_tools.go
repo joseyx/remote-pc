@@ -60,9 +60,16 @@ func handleReportStatus(args map[string]interface{}) (string, error) {
 	if strings.TrimSpace(summary) == "" {
 		return "", fmt.Errorf("falta summary: una línea sobre lo que haces, necesitas o terminaste")
 	}
-	cwd, _ := os.Getwd()
+	sessionID := strings.TrimSpace(os.Getenv(pty.SessionIDEnv))
+	cwd, err := os.Getwd()
+	if err != nil {
+		if sessionID == "" {
+			return "", fmt.Errorf("no se pudo leer la carpeta de trabajo para encontrar tu terminal en Orbit: %w", err)
+		}
+		cwd = "" // the terminal's ID is enough
+	}
 	body := map[string]string{
-		"sessionId": strings.TrimSpace(os.Getenv(pty.SessionIDEnv)),
+		"sessionId": sessionID,
 		"cwd":       cwd,
 		"state":     state,
 		"summary":   summary,

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -89,9 +90,9 @@ func cleanReportSummary(s string) string {
 	return s
 }
 
-// reportTarget finds the terminal a report comes from: the one it names, if Orbit has it running,
-// or else the only running agent terminal of the bubble its folder belongs to (or the only one in
-// that very folder).
+// reportTarget finds the terminal a report comes from: the one it names, if Orbit has it running;
+// or else the only running agent terminal of the bubble its folder belongs to; or else the only
+// one, in that bubble or outside any, that runs in that very folder.
 func reportTarget(infos []*session.SessionInfo, sessionID, bubbleID, cwd string) *session.SessionInfo {
 	if sessionID != "" {
 		for _, in := range infos {
@@ -100,21 +101,21 @@ func reportTarget(infos []*session.SessionInfo, sessionID, bubbleID, cwd string)
 			}
 		}
 	}
-	if bubbleID == "" {
-		return nil
-	}
-	var inBubble []*session.SessionInfo
+	var agents []*session.SessionInfo
 	for _, in := range infos {
-		if in.IsRunning && in.BubbleID == bubbleID && agentRole(in) != "" {
-			inBubble = append(inBubble, in)
+		if in.IsRunning && agentRole(in) != "" && (bubbleID == "" || in.BubbleID == bubbleID) {
+			agents = append(agents, in)
 		}
 	}
-	if len(inBubble) == 1 {
-		return inBubble[0]
+	if bubbleID != "" && len(agents) == 1 {
+		return agents[0]
+	}
+	if cwd == "" {
+		return nil
 	}
 	var sameDir []*session.SessionInfo
-	for _, in := range inBubble {
-		if cwd != "" && bubble.NormalizeDir(in.Cwd) == bubble.NormalizeDir(cwd) {
+	for _, in := range agents {
+		if bubble.NormalizeDir(in.Cwd) == bubble.NormalizeDir(cwd) {
 			sameDir = append(sameDir, in)
 		}
 	}
@@ -151,19 +152,28 @@ func (s *Server) handleAgentReport(w http.ResponseWriter, r *http.Request) {
 			bubbleID = b.ID
 		}
 	}
+	// Under the listing's lock: a listing that started before this report would otherwise prune it
+	// as the report of a terminal it does not count as an agent's.
+	s.agentStatesMu.Lock()
 	target := reportTarget(s.manager.ListSessions(), strings.TrimSpace(req.SessionID), bubbleID, req.Cwd)
+	if target != nil {
+		s.reports.set(target.ID, agentstate.Report{State: state, Summary: summary, At: time.Now()})
+	}
+	s.agentStatesMu.Unlock()
 	if target == nil {
 		writeJSONError(w, http.StatusNotFound, "Orbit no encontró la terminal de este agente: el reporte no se guardó")
 		return
 	}
-	s.reports.set(target.ID, agentstate.Report{State: state, Summary: summary, At: time.Now()})
 	s.events.publish(eventKindSessions)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{
+	if err := json.NewEncoder(w).Encode(map[string]string{
 		"sessionId": target.ID,
 		"name":      target.Name,
 		"bubbleId":  target.BubbleID,
 		"state":     state,
 		"summary":   summary,
-	})
+	}); err != nil {
+		// The report is kept and the header is sent: log the failed write instead of answering again.
+		log.Printf("[agents] no se pudo responder el reporte de %s: %v", target.ID, err)
+	}
 }

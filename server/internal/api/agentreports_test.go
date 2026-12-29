@@ -23,7 +23,12 @@ func TestReportTarget(t *testing.T) {
 	agyB := agentTerm("agy-b", "b2", "agy", `C:\w\b2\api`, created)
 	exited := agentTerm("agy-x", "b3", "agy", `C:\w\b3`, created)
 	exited.IsRunning = false
-	infos := []*session.SessionInfo{claude, shell, agyA, agyB, exited}
+	// Terminals outside any bubble.
+	loose := agentTerm("claude-2", "", "claude", `C:\w\loose`, created)
+	pairA := agentTerm("agy-p1", "", "agy", `C:\w\pair`, created)
+	pairB := agentTerm("agy-p2", "", "agy", `C:\w\pair`, created)
+	aloneShell := agentTerm("shell-2", "", "shell", `C:\w\alone`, created)
+	infos := []*session.SessionInfo{claude, shell, agyA, agyB, exited, loose, pairA, pairB, aloneShell}
 
 	for name, tc := range map[string]struct {
 		sessionID, bubbleID, cwd string
@@ -37,6 +42,10 @@ func TestReportTarget(t *testing.T) {
 		"two agents in the bubble and no matching dir": {bubbleID: "b2", cwd: `C:\w\b2\web`},
 		"an exited terminal is not a target":           {sessionID: "agy-x", bubbleID: "b3"},
 		"nothing to go on":                             {},
+		"outside a bubble: the only agent in the dir":  {cwd: `C:\w\loose`, want: loose},
+		"outside a bubble: two agents in the dir":      {cwd: `C:\w\pair`},
+		"outside a bubble: a subfolder is not the dir": {cwd: `C:\w\loose\sub`},
+		"outside a bubble: a plain shell is no target": {cwd: `C:\w\alone`},
 	} {
 		if got := reportTarget(infos, tc.sessionID, tc.bubbleID, tc.cwd); got != tc.want {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
