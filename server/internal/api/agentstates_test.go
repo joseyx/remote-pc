@@ -122,12 +122,12 @@ func TestFillAgentStates(t *testing.T) {
 	exited := agentTerm("agy-2", "b3", "agy", `C:\w\b3`, created)
 	exited.IsRunning = false
 
-	s.agents.apply(agenthook.Event{Agent: "agy", Event: "PreToolUse", ConversationID: "c1", SessionID: "agy-1", Tool: "run_command", At: now.Add(-30 * time.Second)}, "b1")
+	s.agents.apply(agenthook.Event{Agent: "agy", Event: "PreInvocation", ConversationID: "c1", SessionID: "agy-1", At: now.Add(-30 * time.Second)}, "b1")
 
 	infos := []*session.SessionInfo{agy, claude, shell, exited}
 	s.fillAgentStates(infos, now, true)
 
-	if agy.AgentState != agentstate.Working || agy.StateReason != agentstate.ReasonHookTool || agy.AgentTool != "run_command" {
+	if agy.AgentState != agentstate.Working || agy.StateReason != agentstate.ReasonHookRunning {
 		t.Fatalf("agy terminal: the hook must win over its quiet output, got %+v", agy)
 	}
 	if agy.StateSince == nil || !agy.StateSince.Equal(now.Add(-30*time.Second)) {
@@ -141,6 +141,24 @@ func TestFillAgentStates(t *testing.T) {
 	}
 	if exited.AgentState != agentstate.Offline {
 		t.Fatalf("exited agent terminal: want offline, got %+v", exited)
+	}
+
+	// A tool call starts: working while the terminal writes, needs you once it goes silent.
+	s.agents.apply(agenthook.Event{Agent: "agy", Event: "PreToolUse", ConversationID: "c1", SessionID: "agy-1", Tool: "run_command", At: now.Add(-20 * time.Second)}, "b1")
+	writing := now.Add(-time.Second)
+	agy.LastOutputAt = &writing
+	s.fillAgentStates(infos, now, true)
+	if agy.AgentState != agentstate.Working || agy.StateReason != agentstate.ReasonHookTool || agy.AgentTool != "run_command" {
+		t.Fatalf("tool call over a writing terminal: want working, got %+v", agy)
+	}
+	prompt := now.Add(-15 * time.Second)
+	agy.LastOutputAt = &prompt
+	s.fillAgentStates(infos, now, true)
+	if agy.AgentState != agentstate.NeedsYou || agy.StateReason != agentstate.ReasonHookPrompt || agy.AgentTool != "run_command" {
+		t.Fatalf("tool call over a silent terminal: want needs you, got %+v", agy)
+	}
+	if !agy.StateSince.Equal(prompt) {
+		t.Fatalf("prompt: want since the output stopped, got %v", agy.StateSince)
 	}
 
 	// The turn ends: the state follows the hook.

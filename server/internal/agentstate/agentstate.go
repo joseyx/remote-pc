@@ -4,7 +4,8 @@
 //
 // Signals are ranked: a hook event (an explicit report from the CLI) wins over what the terminal
 // output suggests, which is only used when the CLI sends no hooks (Claude Code today, or agy without
-// Orbit's hook installed).
+// Orbit's hook installed). The one exception combines both: a pending tool call over a terminal
+// that went silent is a prompt waiting on the user, since the hooks report no permission requests.
 package agentstate
 
 import (
@@ -34,6 +35,7 @@ const (
 	ReasonExited        = "exited"          // the terminal's process exited
 	ReasonHookRunning   = "hook_running"    // a turn is in progress, between tool calls
 	ReasonHookTool      = "hook_tool"       // a tool call is in progress (Result.Tool names it)
+	ReasonHookPrompt    = "hook_prompt"     // a tool call waits on the user: a permission prompt or a question (Result.Tool names it)
 	ReasonHookTurnEnded = "hook_turn_ended" // the turn ended normally
 	ReasonHookError     = "hook_error"      // the turn ended with an error (Result.Detail holds it)
 	ReasonNoProgress    = "no_progress"     // a turn is in progress but no hook event came for StuckAfter
@@ -43,7 +45,8 @@ const (
 
 // Config holds the thresholds of the state model.
 type Config struct {
-	// WorkingWindow is how recent terminal output must be to count as working.
+	// WorkingWindow is how recent terminal output must be to count as working. A pending tool call
+	// whose terminal stays silent for longer waits on a prompt.
 	WorkingWindow time.Duration
 	// StuckAfter is how long a turn may go without a hook event before it counts as stuck.
 	StuckAfter time.Duration
@@ -75,7 +78,7 @@ type Signals struct {
 type Result struct {
 	State  string
 	Reason string
-	Tool   string // the tool in use, for ReasonHookTool and ReasonNoProgress
+	Tool   string // the tool in use, for ReasonHookTool, ReasonHookPrompt and ReasonNoProgress
 	Detail string // the error text, for ReasonHookError
 	// Since is when the signals put the start of this state; zero when they cannot tell (the
 	// Tracker then keeps the time it first saw the state).
@@ -93,6 +96,17 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 				return Result{State: NeedsYou, Reason: ReasonHookError, Detail: h.Error, Since: h.UpdatedAt}
 			}
 			return Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: h.UpdatedAt}
+		}
+		if h.State == HookToolPending && quiet(sig, now, cfg) {
+			// An agent at work never leaves its terminal at rest: agy's spinner redraws about every
+			// 0.1 s while it thinks and while a command runs. At a permission prompt or a question
+			// the terminal goes silent with the tool call still pending (Antigravity CLI 1.6.5).
+			// Checked before Stuck: a prompt waits as long as the user takes.
+			since := sig.LastOutput
+			if since.Before(h.UpdatedAt) {
+				since = h.UpdatedAt
+			}
+			return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Since: since}
 		}
 		tool := ""
 		if h.State == HookToolPending {
@@ -118,6 +132,12 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 		r.Since = sig.LastOutput.Add(cfg.WorkingWindow)
 	}
 	return r
+}
+
+// quiet reports whether the terminal has been silent for longer than the working window. A
+// terminal that never wrote anything tells nothing, so it is not quiet.
+func quiet(sig Signals, now time.Time, cfg Config) bool {
+	return !sig.LastOutput.IsZero() && now.Sub(sig.LastOutput) > cfg.WorkingWindow
 }
 
 // Tracker remembers since when each terminal has been in its state, for the states whose signals

@@ -878,9 +878,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if req.Command == "" {
 		req.Command = s.cfg.DefaultShell
 	}
-	if req.Role == "" {
-		req.Role = "shell"
-	}
+	// Stored canonical: restoring a terminal after a restart tells agent terminals (reopened as a
+	// shell) by their exact role, and their command may be rewritten just below.
+	req.Role = bubble.NormalizeSessionRole(req.Role)
+	req.Command = bubble.LaunchCommand(req.Role, req.Command) // the Cockpit sends a bare "agy"
 
 	if req.BubbleID != "" {
 		if b, ok := s.bubbleMgr.GetBubble(req.BubbleID); ok && b != nil {
@@ -1225,7 +1226,7 @@ func (s *Server) spawnBubbleSession(b *bubble.Bubble, sessionRole string) {
 	case bubble.AgentClaude:
 		cmd = "claude"
 	case bubble.AgentAgy:
-		cmd = "agy"
+		cmd = bubble.AgyCommand
 	}
 	sName := fmt.Sprintf("%s (%s)", b.Name, role)
 	sess, err := s.manager.CreateBubbleSession(sName, b.Path, cmd, b.ID, role, 120, 30)

@@ -48,8 +48,33 @@ func TestCompute(t *testing.T) {
 		},
 		{
 			name: "the hook wins over quiet terminal output",
-			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookToolPending, Tool: "read_file", UpdatedAt: now.Add(-time.Minute)}},
-			want: Result{State: Working, Reason: ReasonHookTool, Tool: "read_file", Since: now.Add(-time.Minute)},
+			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookRunning, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Working, Reason: ReasonHookRunning, Since: now.Add(-time.Minute)},
+		},
+		{
+			name: "a tool call over a writing terminal is working",
+			sig:  Signals{Running: true, LastOutput: now.Add(-cfg.WorkingWindow), Hook: &Hook{State: HookToolPending, Tool: "run_command", TurnStartedAt: turn, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Working, Reason: ReasonHookTool, Tool: "run_command", Since: turn},
+		},
+		{
+			name: "a tool call over a silent terminal waits on a prompt since the output stopped",
+			sig:  Signals{Running: true, LastOutput: now.Add(-5 * time.Second), Hook: &Hook{State: HookToolPending, Tool: "run_command", TurnStartedAt: turn, UpdatedAt: now.Add(-6 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Since: now.Add(-5 * time.Second)},
+		},
+		{
+			name: "a prompt never shown after the tool started counts from the tool call",
+			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookToolPending, Tool: "read_file", UpdatedAt: now.Add(-30 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "read_file", Since: now.Add(-30 * time.Second)},
+		},
+		{
+			name: "a prompt left unanswered past StuckAfter still needs you",
+			sig:  Signals{Running: true, LastOutput: now.Add(-cfg.StuckAfter - time.Minute), Hook: &Hook{State: HookToolPending, Tool: "run_command", UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Since: now.Add(-cfg.StuckAfter - time.Minute)},
+		},
+		{
+			name: "a tool call with no output yet is not a prompt",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookToolPending, Tool: "run_command", TurnStartedAt: turn, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Working, Reason: ReasonHookTool, Tool: "run_command", Since: turn},
 		},
 		{
 			name: "the hook wins over fresh terminal output",
