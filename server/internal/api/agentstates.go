@@ -91,10 +91,12 @@ func soleAgentTerminal(infos []*session.SessionInfo, c AgentConversation) *sessi
 // missing from infos, so pass true only with the full list.
 func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, prune bool) {
 	convs := conversationsBySession(infos, s.agents.list())
+	reports := s.reports.all()
 	keep := make(map[string]bool, len(infos))
 	for _, in := range infos {
 		c, hasConv := convs[in.ID]
-		if agentRole(in) == "" && !hasConv {
+		rep, hasReport := reports[in.ID]
+		if agentRole(in) == "" && !hasConv && !hasReport {
 			continue
 		}
 		keep[in.ID] = true
@@ -112,13 +114,18 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 				UpdatedAt:     c.UpdatedAt,
 			}
 		}
+		if hasReport {
+			sig.Report = &rep
+		}
 		r := agentstate.Compute(sig, now, agentstate.DefaultConfig)
 		since := s.agentTracker.Observe(in.ID, r, now)
 		in.AgentState, in.StateReason, in.AgentTool, in.StateDetail = r.State, r.Reason, r.Tool, r.Detail
+		in.AgentSummary = r.Summary
 		in.StateSince = &since
 	}
 	if prune {
 		s.agentTracker.Retain(keep)
+		s.reports.retain(keep)
 	}
 }
 
@@ -174,7 +181,7 @@ func (s *Server) stopAgentStateWatcher() {
 	<-w.done
 }
 
-// agentStatesFingerprint changes whenever a terminal's state, reason or tool does.
+// agentStatesFingerprint changes whenever a terminal's state, reason, tool or summary does.
 func agentStatesFingerprint(infos []*session.SessionInfo) string {
 	var b strings.Builder
 	for _, in := range infos {
@@ -188,6 +195,8 @@ func agentStatesFingerprint(infos []*session.SessionInfo) string {
 		b.WriteString(in.StateReason)
 		b.WriteByte(':')
 		b.WriteString(in.AgentTool)
+		b.WriteByte(':')
+		b.WriteString(in.AgentSummary)
 		b.WriteByte('|')
 	}
 	return b.String()

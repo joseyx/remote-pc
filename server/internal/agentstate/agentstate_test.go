@@ -146,6 +146,82 @@ func TestCompute(t *testing.T) {
 			sig:  Signals{Running: true},
 			want: Result{State: Waiting, Reason: ReasonQuiet},
 		},
+
+		// The agent's own report (report_status).
+		{
+			name: "a turn that ends after a done report is done, with the summary",
+			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "reintentos listos", At: now.Add(-time.Minute)},
+				Hook: &Hook{State: HookTurnEnded, TurnStartedAt: turn, UpdatedAt: now.Add(-50 * time.Second)}},
+			want: Result{State: Done, Reason: ReasonReportDone, Summary: "reintentos listos", Since: now.Add(-50 * time.Second)},
+		},
+		{
+			name: "a turn that ends after a blocked report needs you",
+			sig: Signals{Running: true, Report: &Report{State: ReportBlocked, Summary: "falta la clave de la API", At: now.Add(-time.Minute)},
+				Hook: &Hook{State: HookTurnEnded, TurnStartedAt: turn, UpdatedAt: now.Add(-50 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonReportBlocked, Summary: "falta la clave de la API", Since: now.Add(-50 * time.Second)},
+		},
+		{
+			name: "a working report shows its summary while the turn runs",
+			sig: Signals{Running: true, Report: &Report{State: ReportWorking, Summary: "agregando reintentos", At: now.Add(-time.Minute)},
+				Hook: &Hook{State: HookRunning, TurnStartedAt: turn, UpdatedAt: now.Add(-time.Second)}},
+			want: Result{State: Working, Reason: ReasonHookRunning, Summary: "agregando reintentos", Since: turn},
+		},
+		{
+			name: "a done report still running its turn is working until the turn ends",
+			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-5 * time.Second)},
+				Hook: &Hook{State: HookRunning, TurnStartedAt: turn, UpdatedAt: now.Add(-time.Second)}},
+			want: Result{State: Working, Reason: ReasonHookRunning, Summary: "listo", Since: turn},
+		},
+		{
+			name: "an error at the end of the turn wins over a done report",
+			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-time.Minute)},
+				Hook: &Hook{State: HookTurnEnded, Error: "rate limit", TurnStartedAt: turn, UpdatedAt: now.Add(-50 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookError, Detail: "rate limit", Summary: "listo", Since: now.Add(-50 * time.Second)},
+		},
+		{
+			name: "a prompt wins over a done report",
+			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-time.Minute)},
+				Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, PromptAt: now.Add(-10 * time.Second), UpdatedAt: now.Add(-10 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Summary: "listo", Since: now.Add(-10 * time.Second)},
+		},
+		{
+			name: "a report from an earlier turn no longer counts",
+			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "lo de ayer", At: turn.Add(-time.Minute)},
+				Hook: &Hook{State: HookTurnEnded, TurnStartedAt: turn, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: now.Add(-time.Minute)},
+		},
+		{
+			name: "a report from before a fresh session (/clear) no longer counts",
+			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "lo de antes", At: now.Add(-2 * time.Minute)},
+				Hook: &Hook{State: HookTurnEnded, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: now.Add(-time.Minute)},
+		},
+		{
+			name: "a report is progress: no stuck while the agent keeps reporting",
+			sig: Signals{Running: true, Report: &Report{State: ReportWorking, Summary: "3 de 5", At: now.Add(-time.Minute)},
+				Hook: &Hook{State: HookRunning, TurnStartedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
+			want: Result{State: Working, Reason: ReasonHookRunning, Summary: "3 de 5", Since: now.Add(-time.Hour)},
+		},
+		{
+			name: "no hook: a quiet terminal after a done report is done",
+			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-70 * time.Second)}},
+			want: Result{State: Done, Reason: ReasonReportDone, Summary: "listo", Since: now.Add(-time.Minute + cfg.WorkingWindow)},
+		},
+		{
+			name: "no hook: output after a report is still working",
+			sig:  Signals{Running: true, LastOutput: now, Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-10 * time.Second)}},
+			want: Result{State: Working, Reason: ReasonOutput, Summary: "listo"},
+		},
+		{
+			name: "no hook: a terminal that kept writing long after the report moved on",
+			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-time.Minute - cfg.ReportOutputGrace - time.Second)}},
+			want: Result{State: Waiting, Reason: ReasonQuiet, Since: now.Add(-time.Minute + cfg.WorkingWindow)},
+		},
+		{
+			name: "an exited terminal drops its report",
+			sig:  Signals{Running: false, Report: &Report{State: ReportDone, Summary: "listo", At: now}},
+			want: Result{State: Offline, Reason: ReasonExited},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

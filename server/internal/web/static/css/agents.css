@@ -63,6 +63,22 @@
 }
 
 /* State colours. */
+/* The agent's own line from report_status, under the status line: two lines at most. */
+.agent-summary-line {
+    margin-top: 2px;
+    padding: 1px 6px 1px 8px;
+    border-left: 2px solid transparent;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+}
+.agent-summary-line.done { color: var(--text-main); }
+
 .agent-status-line.working, .agent-state-dot.working { --agent-color: var(--accent); }
 .agent-status-line.needs-you, .agent-state-dot.needs-you { --agent-color: var(--amber); }
 .agent-status-line.waiting, .agent-state-dot.waiting { --agent-color: var(--purple); }

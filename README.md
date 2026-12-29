@@ -100,7 +100,7 @@ claude mcp list
 # orbit: C:\...\orbit.exe mcp - √ Connected
 ```
 
-### Catálogo de Herramientas MCP (27 Herramientas Base)
+### Catálogo de Herramientas MCP (28 Herramientas Base)
 
 Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin está activo.
 
@@ -133,6 +133,7 @@ Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin 
 | `get_note` | Muestra una nota personal completa por su ID o su título. |
 | `save_note` | Crea una nota personal (no duplica títulos) o reemplaza una existente con `note_id`. |
 | `append_note` | Agrega texto al final de una nota sin tocar lo que ya tiene; si no existe una con ese título, la crea. |
+| `report_status` | El agente informa en qué va (`working`, `blocked` o `done`) con una línea de resumen, que se ve en la tarjeta de su bubble. |
 
 ---
 
@@ -341,7 +342,7 @@ remote-pc/
 │   │   ├── config/             # Carga y resolución central de datos (data/)
 │   │   ├── git/                # Helpers de Git (status, diff, branch, log)
 │   │   ├── installer/          # Registro de Windows y symlinks Unix (~/.local/bin)
-│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (27 herramientas base)
+│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (28 herramientas base)
 │   │   ├── notes/              # Notas personales en Markdown (tips, comandos, lecciones)
 │   │   ├── obsidian/           # Búsqueda y lectura de Vaults de Obsidian
 │   │   ├── project/            # Proyectos: fases, tareas, dependencias, esperas y enlace con bubbles

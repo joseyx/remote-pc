@@ -47,13 +47,14 @@ type SessionInfo struct {
 	ActivityState string     `json:"activityState"` // "working", "idle", "exited"
 
 	// Agent state (Orbit 2.0), filled in by the API for agent terminals only: one of the
-	// agentstate states, since when, the signal that decided it, the tool in use and the error a
-	// turn ended with.
-	AgentState  string     `json:"agentState,omitempty"`
-	StateSince  *time.Time `json:"stateSince,omitempty"`
-	StateReason string     `json:"stateReason,omitempty"`
-	AgentTool   string     `json:"agentTool,omitempty"`
-	StateDetail string     `json:"stateDetail,omitempty"`
+	// agentstate states, since when, the signal that decided it, the tool in use, the error a
+	// turn ended with and the agent's own summary from report_status, while it counts.
+	AgentState   string     `json:"agentState,omitempty"`
+	StateSince   *time.Time `json:"stateSince,omitempty"`
+	StateReason  string     `json:"stateReason,omitempty"`
+	AgentTool    string     `json:"agentTool,omitempty"`
+	StateDetail  string     `json:"stateDetail,omitempty"`
+	AgentSummary string     `json:"agentSummary,omitempty"`
 }
 
 type StoredSession struct {
