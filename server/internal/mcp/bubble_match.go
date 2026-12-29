@@ -1,9 +1,9 @@
 package mcp
 
 import (
-	"path/filepath"
-	"runtime"
 	"strings"
+
+	"orbit/internal/bubble"
 )
 
 // bubbleForDir returns the bubble whose path contains dir, or nil when none
@@ -36,24 +36,8 @@ func bubbleForDir(bubbles []map[string]interface{}, dir string) map[string]inter
 	return best
 }
 
-// normalizeDir cleans a path for comparison. Windows paths are compared
-// case-insensitively; other systems keep their case-sensitive semantics.
-func normalizeDir(p string) string {
-	clean := filepath.Clean(p)
-	if runtime.GOOS == "windows" {
-		clean = strings.ToLower(clean)
-	}
-	return clean
-}
+// normalizeDir and dirContains use the bubble package's folder rule, the same one the daemon
+// applies to agent hook events.
+func normalizeDir(p string) string { return bubble.NormalizeDir(p) }
 
-// dirContains reports whether child is base itself or lives inside it.
-func dirContains(base, child string) bool {
-	if child == base {
-		return true
-	}
-	prefix := base
-	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
-		prefix += string(filepath.Separator)
-	}
-	return strings.HasPrefix(child, prefix)
-}
+func dirContains(base, child string) bool { return bubble.DirContains(base, child) }

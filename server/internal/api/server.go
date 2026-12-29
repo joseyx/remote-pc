@@ -67,6 +67,8 @@ type Server struct {
 	githubPoller *githubprs.Poller
 
 	notesMgr *notes.Manager
+
+	agents *agentStore
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -107,6 +109,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		githubStore:   githubStore,
 		githubPoller:  githubPoller,
 		notesMgr:      notesMgr,
+		agents:        newAgentStore(maxAgentConversations),
 	}
 }
 
@@ -139,6 +142,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.withAuth(s.handleDeleteSession))
 	mux.HandleFunc("/ws/session/{id}", s.handleWebSocket)
 	mux.HandleFunc("GET /ws/events", s.withAuth(s.handleEventsWebSocket))
+	mux.HandleFunc("GET /api/agents", s.withAuth(s.handleListAgents))
+	mux.HandleFunc("POST /api/agents/hook-events", s.withAuth(s.handleAgentHookEvent))
 
 	// VPN Controls
 	mux.HandleFunc("GET /api/vpn/status", s.withAuth(s.handleVPNStatus))

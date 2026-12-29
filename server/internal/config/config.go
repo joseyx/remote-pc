@@ -192,6 +192,33 @@ func copyDir(src, dst string) error {
 	})
 }
 
+// ReadClientConfig returns the port and auth token of the daemon whose data folder is dataDir,
+// without LoadConfig's side effects: it parses no flags, generates no token and writes nothing.
+// Short-lived clients such as `orbit hook` use it to reach the running daemon. ORBIT_PORT and
+// ORBIT_TOKEN override the file, as they do for the daemon.
+func ReadClientConfig(dataDir string) (port, token string) {
+	port = "8080"
+	if data, err := os.ReadFile(filepath.Join(dataDir, "server.config.json")); err == nil {
+		var parsed struct {
+			Port      string `json:"port"`
+			AuthToken string `json:"authToken"`
+		}
+		if json.Unmarshal(data, &parsed) == nil {
+			if parsed.Port != "" {
+				port = parsed.Port
+			}
+			token = parsed.AuthToken
+		}
+	}
+	if v := os.Getenv("ORBIT_PORT"); v != "" {
+		port = v
+	}
+	if v := os.Getenv("ORBIT_TOKEN"); v != "" {
+		token = v
+	}
+	return port, token
+}
+
 func LoadConfig() *Config {
 	dataDir := GetDataDir()
 

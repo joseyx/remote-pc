@@ -35,6 +35,13 @@ import (
 var Version = "1.15.0"
 
 func main() {
+	// Agent CLIs run `orbit hook` on every tool call: answer before any startup work (such as
+	// cleaning old binaries next to the executable) so the hook stays fast and touches nothing.
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		hookCLI(os.Args[2:])
+		return
+	}
+
 	exePath, err := os.Executable()
 	if err != nil {
 		exePath = os.Args[0]
@@ -91,6 +98,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+
+		case "setup-hooks":
+			os.Exit(setupHooksCLI(exePath, os.Args[2:]))
+
+		case "uninstall-hooks":
+			os.Exit(uninstallHooksCLI())
 
 		case "setup-mcp":
 			if err := mcp.SetupMCP(exePath); err != nil {
@@ -273,6 +286,9 @@ func printUsage() {
 	fmt.Println("  mcp                Ejecuta el servidor MCP JSON-RPC 2.0 por stdio (para Claude)")
 	fmt.Println("  setup-mcp          Configura el servidor MCP en Claude Code y Claude Desktop")
 	fmt.Println("  uninstall-mcp      Remueve la configuración MCP de Claude Code y Claude Desktop")
+	fmt.Println("  setup-hooks        Instala el hook de Orbit en Antigravity CLI (~/.gemini/config/hooks.json)")
+	fmt.Println("  uninstall-hooks    Quita el hook de Orbit de Antigravity CLI")
+	fmt.Println("  hook <agente>      Lo ejecuta el CLI del agente en cada evento de hook (uso interno)")
 	fmt.Println("  add-path           Agrega el directorio del ejecutable al PATH del usuario")
 	fmt.Println("  remove-path        Remueve el directorio del ejecutable del PATH del usuario")
 	fmt.Println("  install            Instala Orbit en el PATH del usuario y configura el MCP")
