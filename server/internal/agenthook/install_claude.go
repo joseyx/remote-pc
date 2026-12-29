@@ -69,15 +69,21 @@ func isOrbitClaudeHandler(raw json.RawMessage) bool {
 	if len(args) == 0 {
 		exe, args = splitCommandLine(h.Command)
 	}
-	return isOrbitExe(exe) && len(args) >= 2 && args[0] == "hook" && args[1] == AgentClaude
+	return IsOrbitExe(exe) && len(args) >= 2 && args[0] == "hook" && args[1] == AgentClaude
 }
 
-// isOrbitExe reports whether path names one of Orbit's binaries: orbit, orbitw, a renamed copy
-// such as orbit-dev or orbit-hook, or remotepc-server from before Orbit's rename.
-func isOrbitExe(p string) bool {
+// IsOrbitExe reports whether path names one of Orbit's binaries: orbit, orbitw, a renamed copy
+// such as orbit-dev or orbit-hook, or remotepc-server from before Orbit's rename. Another program
+// whose name only starts with the same letters, such as orbital-mcp, is not Orbit.
+func IsOrbitExe(p string) bool {
 	base := strings.ToLower(path.Base(strings.ReplaceAll(p, `\`, "/")))
 	base = strings.TrimSuffix(base, ".exe")
-	return strings.HasPrefix(base, "orbit") || strings.HasPrefix(base, "remotepc")
+	for _, name := range []string{"orbit", "orbitw", "remotepc"} {
+		if base == name || strings.HasPrefix(base, name+"-") || strings.HasPrefix(base, name+"_") {
+			return true
+		}
+	}
+	return false
 }
 
 // splitCommandLine splits a hook command line into its program, which may be quoted, and the

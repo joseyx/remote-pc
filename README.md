@@ -73,7 +73,7 @@ cd server
 go build -ldflags="-s -w" -o ../bin/orbit ./cmd/server
 cd ..
 
-# 3. Registrar MCP en Claude Code y Claude Desktop
+# 3. Registrar MCP en Claude Code, Claude Desktop y Antigravity CLI
 ./bin/orbit setup-mcp
 
 # 4. Iniciar Orbit Cockpit
@@ -93,6 +93,9 @@ orbit setup-mcp
 Este comando detecta y configura automáticamente tus clientes:
 - **Claude Code CLI**: Agregado a `~/.claude.json`.
 - **Claude Desktop**: Configurado en `%APPDATA%\Claude` (Windows), `~/Library/Application Support/Claude` (macOS) o `~/.config/Claude` (Linux).
+- **Antigravity CLI (`agy`)**: Agregado a `~/.gemini/config/mcp_config.json`, el único archivo MCP que lee agy. Conserva los demás servidores y guarda un respaldo antes del primer cambio.
+
+Dentro de una terminal de Orbit, el servidor MCP le pide al agente que informe su estado con `report_status` en cada tarea de varios pasos, para que la tarjeta de su bubble muestre en qué va.
 
 Verifica el estado en cualquier momento con:
 ```bash

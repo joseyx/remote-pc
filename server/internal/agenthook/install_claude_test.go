@@ -242,6 +242,28 @@ func TestIsOrbitClaudeHandler(t *testing.T) {
 	}
 }
 
+func TestIsOrbitExe(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\Orbit\orbit.exe`:           true,
+		`C:\Orbit\orbitw.exe`:          true,
+		`D:\dev\orbit-dev.exe`:         true,
+		`D:\dev\orbit-hook.exe`:        true,
+		`D:\dev\orbit_mcp.exe`:         true,
+		`/usr/local/bin/orbit`:         true,
+		`C:\Remote PC\remotepc-server`: true,
+		`C:\Orbit\ORBIT.EXE`:           true,
+		`orbital-mcp`:                  false,
+		`C:\tools\orbitron.exe`:        false,
+		`/usr/local/bin/remotepcs`:     false,
+		`C:\orbit\python.exe`:          false,
+		``:                             false,
+	} {
+		if got := IsOrbitExe(p); got != want {
+			t.Errorf("IsOrbitExe(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
 func TestUninstallClaude_KeepsAnotherProgramsHookClaude(t *testing.T) {
 	content := `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python hook claude"}]}]}}`
 	path := writeSettings(t, content)

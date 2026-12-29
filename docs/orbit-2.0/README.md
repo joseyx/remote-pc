@@ -57,7 +57,8 @@ Every state except Offline puts the bubble in your inbox. Answering, instructing
 
 Signals, from most to least trusted:
 
-1. **Agent report (MCP).** Orbit's MCP tool `report_status(state, summary)`, with `state` set to `working`, `blocked` or `done`. The agent calls it when it starts, gets blocked and finishes. It carries the meaning: "adding retries to the scraper, 3 of 5 criteria done". The run brief tells the agent to call it.
+1. **Agent report (MCP).** Orbit's MCP tool `report_status(state, summary)`, with `state` set to `working`, `blocked` or `done`. The agent calls it when it starts, gets blocked and finishes. It carries the meaning: "adding retries to the scraper, 3 of 5 criteria done". Inside an Orbit terminal, Orbit's MCP server asks the agent to call it through the instructions it sends at the start of each session; the run brief will ask too.
+   - Claude Code (2.1.358) shows those instructions to the model. In a test, Claude reported `working` and then `done` on a multi-step task, and skipped the report for a one-command task, as the instructions allow.
    - The report goes to the agent's own terminal. Orbit finds it from `ORBIT_SESSION_ID`, which Claude Code passes on to its MCP servers (checked with Claude Code 2.1.358). Without it, the report goes to the only agent terminal of the bubble that the MCP server's folder belongs to, or else to the only one that runs in that folder. When Orbit finds no terminal, it doesn't keep the report, and the tool tells the agent.
    - A report counts only for the turn in which it was made. One from before the turn started, or before `/clear`, is ignored. When the turn ends, `done` shows as Done and `blocked` as Needs you. `working` only adds the summary. A hook error or an open prompt wins over the report. For an agent without hooks, a report counts until its terminal writes output more than 1 minute after it.
    - The summary is one line of at most 280 characters, shown under the card's status line. Reports are kept in memory only: the agent reports again on its next turn.
@@ -188,8 +189,8 @@ Brif is the pilot, so 2.0 has to work without Claude Code hooks. Aditum gets the
 
 **Brif**
 
-- The agent is `agy` only (the 1.13.0 default). States come from `report_status` and terminal patterns until Antigravity's hooks and transcript are checked.
-- First task: confirm that Antigravity CLI can load Orbit's MCP server. `orbit setup-mcp` registers only Claude Code and Claude Desktop today.
+- The agent is `agy` only (the 1.13.0 default). States come from agy's hooks, `report_status` and its terminal output.
+- Antigravity CLI loads Orbit's MCP server. `orbit setup-mcp` registers it in `~/.gemini/config/mcp_config.json`, the only MCP file agy 1.6.5 reads: it ignores a project's `.agents/mcp_config.json`. Each agy session starts its MCP servers as its own children, with its environment, so `report_status` finds the terminal by `ORBIT_SESSION_ID`.
 - Branch prefixes stay `fix/` and `feat/` (1.11.0).
 - First workspace with level 3 (queue) turned on.
 
@@ -231,7 +232,8 @@ The biggest risk is a wrong state. An inbox that misses a waiting agent is worse
 
 Open questions:
 
-- [ ] Does Antigravity CLI support MCP servers and hooks, and where does it keep its transcript?
+- [x] Does Antigravity CLI support MCP servers and hooks? Yes, both: see the signals above and Brif.
+- [ ] Where does Antigravity CLI keep its transcript?
 - [ ] Which test command defines "done" in each Brif repo?
 - [ ] How many agents at once for Brif at level 3?
 - [ ] Keep Eco for Aditum's watchers and PR reviews, or move them into Orbit after phase 2?

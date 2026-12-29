@@ -108,3 +108,22 @@ func evalOrSelf(p string) string {
 	}
 	return p
 }
+
+func TestInitialize_AsksForReportsOnlyInsideAnOrbitTerminal(t *testing.T) {
+	t.Setenv(pty.SessionIDEnv, "")
+	if _, has := initializeResult()["instructions"]; has {
+		t.Fatal("outside an Orbit terminal there is no card to report to: no instructions")
+	}
+
+	t.Setenv(pty.SessionIDEnv, "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f")
+	result := initializeResult()
+	instructions, _ := result["instructions"].(string)
+	for _, want := range []string{"report_status", "working", "blocked", "done"} {
+		if !strings.Contains(instructions, want) {
+			t.Fatalf("the instructions must mention %q, got %q", want, instructions)
+		}
+	}
+	if result["protocolVersion"] != "2024-11-05" || result["serverInfo"] == nil || result["capabilities"] == nil {
+		t.Fatalf("the rest of the initialize result must stay as it was, got %v", result)
+	}
+}

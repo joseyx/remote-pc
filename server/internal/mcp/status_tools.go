@@ -41,6 +41,23 @@ func init() {
 	Tools = append(Tools, StatusTools...)
 }
 
+// reportInstructions asks the agent to keep report_status up to date. They go out only inside an
+// Orbit terminal: elsewhere Orbit has no card to show and refuses the report.
+const reportInstructions = "Corres en una terminal de Orbit, que le muestra al usuario en qué va cada agente sin abrir su terminal. " +
+	"En cada tarea de varios pasos, mantén tu estado al día con report_status, aunque el usuario no lo pida: " +
+	"working al empezar, con lo que vas a hacer; blocked cuando necesites una decisión o ayuda del usuario para seguir, con lo que necesitas; " +
+	"y done al terminar, con lo que quedó hecho. Una respuesta corta no necesita reporte. " +
+	"Si report_status responde que Orbit no encontró tu terminal, no la vuelvas a llamar en esta sesión."
+
+// serverInstructions are the instructions Orbit's MCP server gives its client: the report_status
+// request when the server runs in an Orbit terminal (ORBIT_SESSION_ID set), none otherwise.
+func serverInstructions() string {
+	if strings.TrimSpace(os.Getenv(pty.SessionIDEnv)) == "" {
+		return ""
+	}
+	return reportInstructions
+}
+
 var reportStateLabels = map[string]string{
 	"working": "trabajando",
 	"blocked": "te necesita",

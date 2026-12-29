@@ -7,9 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	"orbit/internal/agenthook"
 )
 
-// SetupMCP configures the MCP server for Claude Code CLI and Claude Desktop
+// SetupMCP configures the MCP server for Claude Code CLI, Claude Desktop and Antigravity CLI
 func SetupMCP(exePath string) error {
 	if exePath == "" {
 		var err error
@@ -25,20 +27,77 @@ func SetupMCP(exePath string) error {
 	// 1. Configurar Claude Code CLI
 	setupClaudeCode(exePath)
 
-// 2. Configurar Claude Desktop
+	// 2. Configurar Claude Desktop
 	setupClaudeDesktop(exePath)
+
+	// 3. Configurar Antigravity CLI (agy)
+	setupAntigravity(exePath)
 
 	return nil
 }
 
-// UninstallMCP removes the MCP server configuration from Claude Code and Claude Desktop
+// UninstallMCP removes the MCP server configuration from Claude Code, Claude Desktop and Antigravity CLI
 func UninstallMCP() error {
-	fmt.Println("[MCP] Desinstalando Orbit MCP de Claude Code y Claude Desktop...")
+	fmt.Println("[MCP] Desinstalando Orbit MCP de Claude Code, Claude Desktop y Antigravity CLI...")
 
 	uninstallClaudeCode()
 	uninstallClaudeDesktop()
+	uninstallAntigravity()
 
 	return nil
+}
+
+// AgyInstalled reports whether Antigravity CLI is installed for the user at home: agy on the PATH,
+// or its own settings folder. ~/.gemini alone is not enough, since Gemini CLI uses it too.
+func AgyInstalled(home string) bool {
+	if p, err := exec.LookPath("agy"); err == nil && p != "" {
+		return true
+	}
+	for _, dir := range []string{filepath.Join(home, ".gemini", "antigravity-cli"), filepath.Dir(agenthook.AgyGlobalMCPPath(home))} {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+// setupAntigravity registers Orbit in Antigravity CLI's global MCP file, the only one agy reads,
+// keeping the user's other servers.
+func setupAntigravity(exePath string) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		fmt.Println("[MCP] Aviso: no se encontró el directorio home para configurar Antigravity CLI.")
+		return
+	}
+	if !AgyInstalled(home) {
+		fmt.Println("[MCP] Antigravity CLI no está instalado; se omite.")
+		return
+	}
+	path := agenthook.AgyGlobalMCPPath(home)
+	changed, err := agenthook.InstallAgyMCP(path, exePath)
+	switch {
+	case err != nil:
+		fmt.Printf("[MCP] Error al configurar Antigravity CLI: %v\n", err)
+	case changed:
+		fmt.Printf("[MCP] ✓ Registrado 'orbit' en Antigravity CLI: %s\n", path)
+	default:
+		fmt.Printf("[MCP] ✓ Antigravity CLI ya tenía 'orbit' registrado: %s\n", path)
+	}
+}
+
+func uninstallAntigravity() {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return
+	}
+	path := agenthook.AgyGlobalMCPPath(home)
+	removed, err := agenthook.UninstallAgyMCP(path)
+	switch {
+	case err != nil:
+		fmt.Printf("[MCP] Error al quitar 'orbit' de Antigravity CLI: %v\n", err)
+	case removed:
+		fmt.Printf("[MCP] ✓ Eliminado 'orbit' de Antigravity CLI (%s)\n", path)
+	}
 }
 
 // GetClaudeDesktopConfigPath returns the platform-specific path to Claude Desktop configuration
