@@ -305,12 +305,25 @@ func checkClaudeDesktop() CheckItem {
 // checkAntigravity reports whether Orbit's MCP server is registered in Antigravity CLI's global MCP
 // file, the only one agy reads.
 func checkAntigravity() CheckItem {
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
 	return checkAntigravityAt(home, home != "" && mcp.AgyInstalled(home))
 }
 
 func checkAntigravityAt(home string, installed bool) CheckItem {
 	item := CheckItem{Category: "Agentes IA (MCP)", Name: "Antigravity CLI"}
+	if home == "" {
+		// Without the home folder neither agy nor its MCP file can be found: don't call it missing.
+		item.Status = StatusWarning
+		item.Message = "No se pudo determinar la carpeta personal del usuario para revisar Antigravity CLI"
+		item.Remediation = "Revisa la variable de entorno HOME"
+		if runtime.GOOS == "windows" {
+			item.Remediation = "Revisa la variable de entorno USERPROFILE"
+		}
+		return item
+	}
 	if !installed {
 		item.Status = StatusOK
 		item.Message = "Antigravity CLI no está instalado (opcional)"
@@ -331,12 +344,37 @@ func checkAntigravityAt(home string, installed bool) CheckItem {
 	case err == nil && json.Unmarshal(data, &root) != nil:
 		item.Status = StatusWarning
 		item.Message = "Formato JSON inválido en mcp_config.json"
-		item.Remediation = "Revisa la sintaxis o ejecuta 'orbit setup-mcp'"
+		// setup-mcp leaves a broken file alone, so the file has to be fixed first.
+		item.Remediation = "Corrige la sintaxis del archivo y después ejecuta 'orbit setup-mcp'"
 		return item
 	}
-	if _, ok := root.MCPServers[agenthook.MCPServerName]; ok {
-		item.Status = StatusOK
-		item.Message = "Servidor Orbit MCP registrado en Antigravity CLI"
+	if raw, ok := root.MCPServers[agenthook.MCPServerName]; ok {
+		var entry struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		}
+		switch {
+		case !strings.HasPrefix(strings.TrimSpace(string(raw)), "{"):
+			// setup-mcp refuses an entry that isn't an object, as it might not be Orbit's.
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json no es un objeto JSON"
+			item.Remediation = "Borra o corrige la entrada 'orbit' y después ejecuta 'orbit setup-mcp'"
+		case json.Unmarshal(raw, &entry) != nil || entry.Command == "" || len(entry.Args) == 0 || entry.Args[0] != "mcp":
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json no ejecuta el servidor MCP de Orbit"
+			item.Remediation = "Ejecuta 'orbit setup-mcp' para corregirla"
+		default:
+			if filepath.IsAbs(entry.Command) {
+				if _, err := os.Stat(entry.Command); err != nil {
+					item.Status = StatusWarning
+					item.Message = "La entrada 'orbit' de mcp_config.json apunta a un ejecutable que no existe"
+					item.Remediation = "Ejecuta 'orbit setup-mcp' para apuntarla a este Orbit"
+					return item
+				}
+			}
+			item.Status = StatusOK
+			item.Message = "Servidor Orbit MCP registrado en Antigravity CLI"
+		}
 		return item
 	}
 	item.Status = StatusWarning

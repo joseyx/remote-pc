@@ -102,15 +102,26 @@ func TestInstallAgyMCP_DropsOnlyAnOrbitLegacyEntry(t *testing.T) {
 		t.Fatal("an older Orbit entry would list every tool twice: it must go")
 	}
 
-	theirs := filepath.Join(dir, "theirs.json")
-	if err := os.WriteFile(theirs, []byte(`{"mcpServers": {"remote-pc": {"command": "rdp-helper", "args": []}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := InstallAgyMCP(theirs, testOrbitExe); err != nil {
-		t.Fatal(err)
-	}
-	if _, kept := agyServers(t, theirs)[legacyMCPServerName]; !kept {
-		t.Fatal("a server of the user's that shares the legacy name must be kept")
+	// A server of the user's that shares the legacy name is kept on install and on uninstall, even
+	// when its program's name starts like Orbit's.
+	for _, command := range []string{"rdp-helper", "orbital-mcp"} {
+		theirs := filepath.Join(dir, command+".json")
+		content := `{"mcpServers": {"remote-pc": {"command": "` + command + `", "args": []}}}`
+		if err := os.WriteFile(theirs, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := InstallAgyMCP(theirs, testOrbitExe); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := agyServers(t, theirs)[legacyMCPServerName]; !kept {
+			t.Fatalf("%s: install must keep the user's server named like the legacy entry", command)
+		}
+		if _, err := UninstallAgyMCP(theirs); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := agyServers(t, theirs)[legacyMCPServerName]; !kept {
+			t.Fatalf("%s: uninstall must keep the user's server named like the legacy entry", command)
+		}
 	}
 }
 
