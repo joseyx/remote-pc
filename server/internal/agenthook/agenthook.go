@@ -1,0 +1,184 @@
+// Package agenthook connects the hooks of AI agent CLIs to Orbit. An agent CLI runs `orbit hook
+// <agent>` on each hook event with a JSON payload on stdin; this package turns that payload into an
+// Event, sends it to the running daemon and prints the answer the CLI expects. It also installs
+// Orbit's hook in the CLI's global hooks file.
+//
+// A hook must never change what the agent does: it answers with a pass-through decision, returns
+// quickly, never starts the daemon and always exits 0, even when the daemon is down.
+package agenthook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// AgentAgy is Antigravity CLI, the agent Brif bubbles run.
+const AgentAgy = "agy"
+
+const (
+	// maxPayload bounds what is read from stdin. PostToolUse carries the whole tool result, which
+	// Orbit never keeps, so a larger payload is cut and simply fails to parse.
+	maxPayload = 8 << 20
+	// maxText bounds the free-text fields kept from a payload (error messages, tool call IDs).
+	maxText = 500
+	// sendTimeout keeps a hook fast when the daemon is slow; a refused connection fails at once.
+	sendTimeout = 1500 * time.Millisecond
+)
+
+// Event is one hook event from an agent CLI, reduced to the metadata Orbit needs to follow the
+// agent's state. Tool arguments and results are left out on purpose: they can be large and can
+// hold file contents or secrets.
+type Event struct {
+	Agent              string    `json:"agent"`
+	Event              string    `json:"event"`
+	ConversationID     string    `json:"conversationId"`
+	RootConversationID string    `json:"rootConversationId,omitempty"`
+	Cwd                string    `json:"cwd,omitempty"`
+	WorkspacePaths     []string  `json:"workspacePaths,omitempty"`
+	TranscriptPath     string    `json:"transcriptPath,omitempty"`
+	Tool               string    `json:"tool,omitempty"`
+	ToolCallID         string    `json:"toolCallId,omitempty"`
+	TerminationReason  string    `json:"terminationReason,omitempty"`
+	FullyIdle          *bool     `json:"fullyIdle,omitempty"`
+	Error              string    `json:"error,omitempty"`
+	At                 time.Time `json:"at"`
+}
+
+// agyPayload mirrors the fields Orbit keeps from an Antigravity CLI hook payload (camelCase, as
+// documented at https://antigravity.google/docs/hooks?tab=cli).
+type agyPayload struct {
+	HookEventName      string   `json:"hookEventName"`
+	ConversationID     string   `json:"conversationId"`
+	RootConversationID string   `json:"rootConversationId"`
+	Cwd                string   `json:"cwd"`
+	WorkspacePaths     []string `json:"workspacePaths"`
+	TranscriptPath     string   `json:"transcriptPath"`
+	ToolCall           *struct {
+		ID   json.RawMessage `json:"id"`
+		Name string          `json:"name"`
+	} `json:"toolCall"`
+	TerminationReason string          `json:"terminationReason"`
+	FullyIdle         *bool           `json:"fullyIdle"`
+	Error             json.RawMessage `json:"error"`
+}
+
+// ParseAgy turns an Antigravity CLI hook payload into an Event stamped with now.
+func ParseAgy(raw []byte, now time.Time) (Event, error) {
+	var p agyPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Event{}, fmt.Errorf("payload de hook inválido: %w", err)
+	}
+	if strings.TrimSpace(p.HookEventName) == "" {
+		return Event{}, errors.New("el payload no trae hookEventName")
+	}
+	ev := Event{
+		Agent:              AgentAgy,
+		Event:              p.HookEventName,
+		ConversationID:     p.ConversationID,
+		RootConversationID: p.RootConversationID,
+		Cwd:                p.Cwd,
+		WorkspacePaths:     p.WorkspacePaths,
+		TranscriptPath:     p.TranscriptPath,
+		TerminationReason:  p.TerminationReason,
+		FullyIdle:          p.FullyIdle,
+		Error:              rawText(p.Error),
+		At:                 now,
+	}
+	if p.ToolCall != nil {
+		ev.Tool = p.ToolCall.Name
+		ev.ToolCallID = rawText(p.ToolCall.ID)
+	}
+	return ev, nil
+}
+
+// rawText renders a JSON value of unknown type as short text: a string unquoted, null or nothing
+// as "", anything else as its JSON.
+func rawText(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var s string
+	text := string(trimmed)
+	if json.Unmarshal(trimmed, &s) == nil {
+		text = s
+	}
+	if len(text) > maxText {
+		text = text[:maxText]
+	}
+	return text
+}
+
+// Response is what the hook prints to stdout so the CLI carries on as if no hook ran. An empty
+// object is a pass-through for PreToolUse (the normal permission prompt still appears), PostToolUse
+// and SessionStart. Stop documents its decision as required, and any value except "continue" lets
+// the agent stop.
+func Response(event string) []byte {
+	if event == "Stop" {
+		return []byte(`{"decision":"stop"}`)
+	}
+	return []byte(`{}`)
+}
+
+// Send posts ev to the daemon at baseURL (for example http://127.0.0.1:8080). It never retries and
+// never starts the daemon.
+func Send(ctx context.Context, client *http.Client, baseURL, token string, ev Event) error {
+	body, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/agents/hook-events", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("el daemon respondió HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// Run handles one hook call: it reads the payload from stdin, sends the event to the daemon and
+// always writes the pass-through response to stdout. The returned error is only worth logging; the
+// caller must still exit 0.
+func Run(agent string, stdin io.Reader, stdout io.Writer, baseURL, token string, now time.Time) error {
+	raw, readErr := io.ReadAll(io.LimitReader(stdin, maxPayload))
+	// Drain anything past the limit so the CLI never blocks writing a payload Orbit stopped reading.
+	_, _ = io.Copy(io.Discard, stdin)
+	var (
+		ev  Event
+		err error
+	)
+	switch agent {
+	case AgentAgy:
+		ev, err = ParseAgy(raw, now)
+	default:
+		err = fmt.Errorf("agente de hook desconocido: %q (válido: %s)", agent, AgentAgy)
+	}
+	_, _ = stdout.Write(Response(ev.Event))
+	if readErr != nil {
+		return readErr
+	}
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	return Send(ctx, &http.Client{Timeout: sendTimeout}, baseURL, token, ev)
+}
