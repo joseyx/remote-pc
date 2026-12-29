@@ -92,6 +92,16 @@ func TestCompute(t *testing.T) {
 			want: Result{State: Stuck, Reason: ReasonNoProgress, Tool: "Bash", Since: now},
 		},
 		{
+			name: "a prompt counts from when it opened, not from a later event of a parallel tool",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookPrompt, Tool: "Bash", PromptAt: now.Add(-30 * time.Second), UpdatedAt: now.Add(-5 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-30 * time.Second)},
+		},
+		{
+			name: "output long after the prompt opened answers it, even right after a parallel tool's event",
+			sig:  Signals{Running: true, LastOutput: now, Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, PromptAt: now.Add(-10 * time.Second), UpdatedAt: now.Add(-time.Second)}},
+			want: Result{State: Working, Reason: ReasonHookTool, Tool: "Bash", Since: turn},
+		},
+		{
 			name: "a reported prompt left past StuckAfter still needs you",
 			sig:  Signals{Running: true, Hook: &Hook{State: HookPrompt, Tool: "Bash", UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
 			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-cfg.StuckAfter - time.Minute)},

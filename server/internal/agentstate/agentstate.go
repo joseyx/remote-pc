@@ -68,6 +68,8 @@ type Hook struct {
 	Error string // the error the turn ended with
 	// TurnStartedAt is when the current (or last) turn started.
 	TurnStartedAt time.Time
+	// PromptAt is when the prompt of HookPrompt opened; when zero, UpdatedAt stands in.
+	PromptAt time.Time
 	// UpdatedAt is when the last hook event happened.
 	UpdatedAt time.Time
 }
@@ -109,9 +111,13 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 			// was drawn means the user answered it: the tool call is running (Claude Code 2.1.358
 			// draws the dialog as the hook runs, then stays silent until a key is pressed; its spinner
 			// redraws about every 0.1 s while an approved command runs).
-			if !answered(sig, h, now, cfg) {
-				since := h.UpdatedAt
-				if sig.LastOutput.Sub(h.UpdatedAt) > cfg.PromptSettle {
+			promptAt := h.PromptAt
+			if promptAt.IsZero() {
+				promptAt = h.UpdatedAt
+			}
+			if !answered(sig, promptAt, now, cfg) {
+				since := promptAt
+				if sig.LastOutput.Sub(promptAt) > cfg.PromptSettle {
 					since = sig.LastOutput // answered, then silent again: waiting since the output stopped
 				}
 				return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Since: since}
@@ -163,9 +169,9 @@ func quiet(sig Signals, now time.Time, cfg Config) bool {
 
 // answered reports whether the terminal is writing again since a reported prompt: recent output
 // that came more than PromptSettle after the prompt, so it is not the dialog being drawn.
-func answered(sig Signals, h *Hook, now time.Time, cfg Config) bool {
+func answered(sig Signals, promptAt, now time.Time, cfg Config) bool {
 	return !sig.LastOutput.IsZero() && now.Sub(sig.LastOutput) <= cfg.WorkingWindow &&
-		sig.LastOutput.Sub(h.UpdatedAt) > cfg.PromptSettle
+		sig.LastOutput.Sub(promptAt) > cfg.PromptSettle
 }
 
 // Tracker remembers since when each terminal has been in its state, for the states whose signals

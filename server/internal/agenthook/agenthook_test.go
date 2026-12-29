@@ -133,7 +133,11 @@ func TestParseClaude(t *testing.T) {
 		ev.ToolCallID != "toolu_01ABC" || ev.Cwd != `C:\work\aditum-tar-1150` || !ev.At.Equal(testNow) {
 		t.Fatalf("unexpected event %+v", ev)
 	}
-	if b, _ := json.Marshal(ev); strings.Contains(string(b), "do-not-keep") || strings.Contains(string(b), "rm -rf") {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "do-not-keep") || strings.Contains(string(b), "rm -rf") {
 		t.Fatalf("tool input must never be kept: %s", b)
 	}
 	ev, err = ParseClaude([]byte(claudeNotification), testNow)
@@ -152,7 +156,11 @@ func TestParseClaude(t *testing.T) {
 func TestRun_ClaudePrintsNothing(t *testing.T) {
 	var got Event
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("the daemon got an invalid event: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer ts.Close()

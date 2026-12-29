@@ -108,6 +108,7 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 				Tool:          c.PendingTool,
 				Error:         c.LastError,
 				TurnStartedAt: c.TurnStartedAt,
+				PromptAt:      c.PromptAt,
 				UpdatedAt:     c.UpdatedAt,
 			}
 		}

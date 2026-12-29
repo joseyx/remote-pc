@@ -34,8 +34,19 @@ type AgentConversation struct {
 	LastError         string    `json:"lastError,omitempty"`
 	StartedAt         time.Time `json:"startedAt"`
 	TurnStartedAt     time.Time `json:"turnStartedAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	// PromptAt is when the prompt of HookPrompt opened. It stays put while other events of the turn
+	// (a parallel tool finishing) move UpdatedAt; zero in the other states.
+	PromptAt  time.Time `json:"promptAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// openCalls holds the IDs of the tool calls started and not yet finished in the current turn.
+	// Only apply touches it, under agentStore.mu; copies of the struct never read it.
+	openCalls map[string]bool
 }
+
+// maxOpenCalls bounds openCalls, in case a CLI never reports the end of some calls (Claude Code
+// reports none for a call the user denies).
+const maxOpenCalls = 64
 
 // agentStore keeps the latest state of each agent conversation in memory only: after a restart the
 // next hook event of a live conversation brings it back.
@@ -61,10 +72,6 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		st.convs[key] = c
 		st.evictLocked(key)
 	} else if ev.At.Before(c.UpdatedAt) {
-		return *c
-	} else if ev.Event == "Notification" && ev.NotificationType == "permission_prompt" && c.HookState == agentstate.HookPrompt {
-		// Claude Code repeats a prompt still open after about 6 s: the prompt keeps its time, which
-		// is when the wait started and what tells its dialog apart from the user answering it.
 		return *c
 	}
 	if ev.SessionID != "" {
@@ -94,22 +101,29 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		}
 	case "PreInvocation", "UserPromptSubmit":
 		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
+		c.openCalls = nil // a new turn (or agy model call) starts with no call running
 	case "PreToolUse":
 		c.HookState, c.PendingTool = agentstate.HookToolPending, ev.Tool
+		c.openCall(ev.ToolCallID)
 	case "PermissionRequest":
-		c.HookState, c.PendingTool = agentstate.HookPrompt, ev.Tool
+		c.HookState, c.PendingTool, c.PromptAt = agentstate.HookPrompt, ev.Tool, ev.At
 	case "Notification":
-		// Claude Code: a permission prompt that waited about 6 s (the fallback for a missed
-		// PermissionRequest), or an MCP server asking the user a question.
+		// Claude Code: a permission prompt still open after about 6 s (the fallback for a missed
+		// PermissionRequest; an open prompt keeps its time), or an MCP server asking the user.
 		switch ev.NotificationType {
 		case "permission_prompt":
-			c.HookState = agentstate.HookPrompt
+			if prev != agentstate.HookPrompt {
+				c.HookState, c.PromptAt = agentstate.HookPrompt, ev.At
+			}
 		case "elicitation_dialog":
-			c.HookState, c.PendingTool = agentstate.HookPrompt, ""
+			c.HookState, c.PendingTool, c.PromptAt = agentstate.HookPrompt, "", ev.At
 		}
 	case "PostToolUse", "PostToolUseFailure":
-		// Tools can run in parallel: one finishing does not answer a prompt shown for another.
-		if prev != agentstate.HookPrompt || ev.Tool == "" || ev.Tool == c.PendingTool {
+		delete(c.openCalls, ev.ToolCallID)
+		// Tools run in parallel, and a prompt does not say which call it is for (Claude Code's
+		// PermissionRequest has no call ID): it stays open while any call does, or when the call
+		// that finished cannot be told apart.
+		if prev != agentstate.HookPrompt || (ev.ToolCallID != "" && len(c.openCalls) == 0) {
 			c.HookState, c.PendingTool = agentstate.HookRunning, ""
 		}
 		c.LastError = ev.Error
@@ -123,12 +137,31 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	if c.HookState == "" {
 		c.HookState = agentstate.HookRunning
 	}
+	if c.HookState != agentstate.HookPrompt {
+		c.PromptAt = time.Time{}
+	}
+	if c.HookState == agentstate.HookTurnEnded {
+		c.openCalls = nil // a turn that ended has no call left running
+	}
 	// A turn starts with the first event after the previous one ended (agy sends PreInvocation
 	// before every model call of a turn, not only the first).
 	if c.HookState != agentstate.HookTurnEnded && (prev == "" || prev == agentstate.HookTurnEnded) {
 		c.TurnStartedAt = ev.At
 	}
 	return *c
+}
+
+// openCall records a started tool call by its ID, if the CLI gave one.
+func (c *AgentConversation) openCall(id string) {
+	if id == "" {
+		return
+	}
+	if c.openCalls == nil {
+		c.openCalls = make(map[string]bool)
+	}
+	if len(c.openCalls) < maxOpenCalls {
+		c.openCalls[id] = true
+	}
 }
 
 // evictLocked drops the conversations updated longest ago once the store is over its limit, never

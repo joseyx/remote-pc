@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -53,8 +54,9 @@ func newClaudeHandler(exePath string, extraArgs []string) claudeHandler {
 	return claudeHandler{Type: "command", Command: exePath, Args: args, Timeout: hookTimeoutSeconds}
 }
 
-// isOrbitClaudeHandler tells Orbit's handlers apart from the user's: they run `<exe> hook claude`,
-// in exec form or as one command line.
+// isOrbitClaudeHandler tells Orbit's handlers apart from the user's: an Orbit binary run with
+// `hook claude`, in exec form or as one command line. The binary may sit at any path, so a
+// reinstall also replaces the hook of an Orbit that moved.
 func isOrbitClaudeHandler(raw json.RawMessage) bool {
 	var h struct {
 		Command string   `json:"command"`
@@ -63,11 +65,35 @@ func isOrbitClaudeHandler(raw json.RawMessage) bool {
 	if json.Unmarshal(raw, &h) != nil {
 		return false
 	}
-	if len(h.Args) >= 2 && h.Args[0] == "hook" && h.Args[1] == AgentClaude {
-		return true
+	exe, args := h.Command, h.Args
+	if len(args) == 0 {
+		exe, args = splitCommandLine(h.Command)
 	}
-	f := strings.Fields(h.Command)
-	return len(h.Args) == 0 && len(f) >= 3 && f[1] == "hook" && f[2] == AgentClaude
+	return isOrbitExe(exe) && len(args) >= 2 && args[0] == "hook" && args[1] == AgentClaude
+}
+
+// isOrbitExe reports whether path names one of Orbit's binaries: orbit, orbitw, a renamed copy
+// such as orbit-dev or orbit-hook, or remotepc-server from before Orbit's rename.
+func isOrbitExe(p string) bool {
+	base := strings.ToLower(path.Base(strings.ReplaceAll(p, `\`, "/")))
+	base = strings.TrimSuffix(base, ".exe")
+	return strings.HasPrefix(base, "orbit") || strings.HasPrefix(base, "remotepc")
+}
+
+// splitCommandLine splits a hook command line into its program, which may be quoted, and the
+// words after it.
+func splitCommandLine(cmd string) (string, []string) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return "", nil
+	}
+	if q := cmd[0]; q == '"' || q == '\'' {
+		if end := strings.IndexByte(cmd[1:], q); end >= 0 {
+			return cmd[1 : 1+end], strings.Fields(cmd[2+end:])
+		}
+	}
+	f := strings.Fields(cmd)
+	return f[0], f[1:]
 }
 
 // InstallClaude adds Orbit's hook to the Claude Code settings file at path, for every event in

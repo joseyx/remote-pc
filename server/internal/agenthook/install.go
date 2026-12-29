@@ -128,11 +128,16 @@ func updateHooksFile(path string, change func(*orderedObject) (bool, error)) (bo
 		return false, err
 	}
 	if existed {
+		// The backup is private: the file may hold settings its owner keeps from other users.
 		backup := path + ".orbit-backup"
-		if _, err := os.Stat(backup); errors.Is(err, os.ErrNotExist) {
-			if err := os.WriteFile(backup, original, 0o644); err != nil {
+		_, err := os.Stat(backup)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if err := os.WriteFile(backup, original, 0o600); err != nil {
 				return false, fmt.Errorf("no se pudo respaldar %s: %w", path, err)
 			}
+		case err != nil:
+			return false, fmt.Errorf("no se pudo revisar el respaldo de %s; no se modificó: %w", path, err)
 		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".hooks-*.json")

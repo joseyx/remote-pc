@@ -2,8 +2,10 @@ package agenthook
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -220,15 +222,67 @@ func TestInstallClaude_LeavesABrokenFileAlone(t *testing.T) {
 
 func TestIsOrbitClaudeHandler(t *testing.T) {
 	for raw, want := range map[string]bool{
-		`{"type":"command","command":"C:\\Orbit\\orbit.exe","args":["hook","claude"]}`: true,
-		`{"type":"command","command":"orbit.exe hook claude --data-dir C:\\data"}`:     true,
-		`{"type":"command","command":"python hook.py","args":["hook","agy"]}`:          false,
-		`{"type":"command","command":"python C:/hooks/lint.py"}`:            false,
-		`{"type":"command","command":"orbit.exe","args":["hook"]}`:                     false,
+		`{"type":"command","command":"C:\\Orbit\\orbit.exe","args":["hook","claude"]}`:                            true,
+		`{"type":"command","command":"D:\\dev\\orbit-hook.exe","args":["hook","claude","--data-dir","D:\\data"]}`: true,
+		`{"type":"command","command":"orbit.exe hook claude --data-dir C:\\data"}`:                                true,
+		`{"type":"command","command":"\"C:\\Program Files\\Orbit\\orbit.exe\" hook claude"}`:                      true,
+		`{"type":"command","command":"/usr/local/bin/remotepc-server hook claude"}`:                               true,
+		// Not Orbit: the same words run by another program are the user's own hook.
+		`{"type":"command","command":"python hook claude"}`:                         false,
+		`{"type":"command","command":"python","args":["hook","claude"]}`:            false,
+		`{"type":"command","command":"python hook.py","args":["hook","agy"]}`:       false,
+		`{"type":"command","command":"python C:/hooks/lint.py"}`:                    false,
+		`{"type":"command","command":"orbit.exe","args":["hook"]}`:                  false,
+		`{"type":"command","command":"C:\\Orbit\\orbit.exe","args":["hook","agy"]}`: false,
 		`not json`: false,
 	} {
 		if got := isOrbitClaudeHandler(json.RawMessage(raw)); got != want {
 			t.Errorf("isOrbitClaudeHandler(%s) = %v, want %v", raw, got, want)
 		}
+	}
+}
+
+func TestUninstallClaude_KeepsAnotherProgramsHookClaude(t *testing.T) {
+	content := `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python hook claude"}]}]}}`
+	path := writeSettings(t, content)
+	if changed, err := UninstallClaude(path); err != nil || changed {
+		t.Fatalf("another program's hook must be left alone: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestInstallClaude_BackupIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not keep POSIX permission bits")
+	}
+	path := writeSettings(t, userClaudeSettings)
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallClaude(path, testClaudeExe); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path + ".orbit-backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+		t.Fatalf("the backup must be readable only by its owner, got %v", perm)
+	}
+}
+
+func TestInstallClaude_StopsWhenTheBackupCannotBeChecked(t *testing.T) {
+	path := writeSettings(t, userClaudeSettings)
+	backup := path + ".orbit-backup"
+	if err := os.Symlink(backup, backup); err != nil { // a link to itself: stat fails with a loop
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+	if _, err := os.Stat(backup); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Skipf("stat of a self-link did not fail as expected here: %v", err)
+	}
+	if _, err := InstallClaude(path, testClaudeExe); err == nil {
+		t.Fatal("want an error when the backup cannot be checked")
+	}
+	if data, _ := os.ReadFile(path); string(data) != userClaudeSettings {
+		t.Fatalf("the settings must stay as they were, got %s", data)
 	}
 }
