@@ -72,6 +72,41 @@ func TestCompute(t *testing.T) {
 			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Since: now.Add(-cfg.StuckAfter - time.Minute)},
 		},
 		{
+			name: "a prompt the CLI reports needs you at once, even over a writing terminal",
+			sig:  Signals{Running: true, LastOutput: now, Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, UpdatedAt: now.Add(-2 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-2 * time.Second)},
+		},
+		{
+			name: "output resumed well after a reported prompt means it was answered: the tool runs",
+			sig:  Signals{Running: true, LastOutput: now, Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, UpdatedAt: now.Add(-10 * time.Second)}},
+			want: Result{State: Working, Reason: ReasonHookTool, Tool: "Bash", Since: turn},
+		},
+		{
+			name: "an answered prompt whose terminal goes silent again needs you",
+			sig:  Signals{Running: true, LastOutput: now.Add(-5 * time.Second), Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, UpdatedAt: now.Add(-20 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-5 * time.Second)},
+		},
+		{
+			name: "an answered prompt still counts as stuck after StuckAfter without events",
+			sig:  Signals{Running: true, LastOutput: now, Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, UpdatedAt: now.Add(-cfg.StuckAfter)}},
+			want: Result{State: Stuck, Reason: ReasonNoProgress, Tool: "Bash", Since: now},
+		},
+		{
+			name: "a prompt counts from when it opened, not from a later event of a parallel tool",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookPrompt, Tool: "Bash", PromptAt: now.Add(-30 * time.Second), UpdatedAt: now.Add(-5 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-30 * time.Second)},
+		},
+		{
+			name: "output long after the prompt opened answers it, even right after a parallel tool's event",
+			sig:  Signals{Running: true, LastOutput: now, Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, PromptAt: now.Add(-10 * time.Second), UpdatedAt: now.Add(-time.Second)}},
+			want: Result{State: Working, Reason: ReasonHookTool, Tool: "Bash", Since: turn},
+		},
+		{
+			name: "a reported prompt left past StuckAfter still needs you",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookPrompt, Tool: "Bash", UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-cfg.StuckAfter - time.Minute)},
+		},
+		{
 			name: "a tool call with no output yet is not a prompt",
 			sig:  Signals{Running: true, Hook: &Hook{State: HookToolPending, Tool: "run_command", TurnStartedAt: turn, UpdatedAt: now.Add(-time.Minute)}},
 			want: Result{State: Working, Reason: ReasonHookTool, Tool: "run_command", Since: turn},

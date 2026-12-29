@@ -58,7 +58,9 @@ Every state except Offline puts the bubble in your inbox. Answering, instructing
 Signals, from most to least trusted:
 
 1. **Agent report (MCP).** A new tool, `report_status(state, summary)`, that the agent calls when it starts, gets blocked and finishes. It carries the meaning: "adding retries to the scraper, 3 of 5 criteria done". The run brief tells the agent to call it.
-2. **Agent hooks, where the CLI has them.** Claude Code's Stop and Notification hooks say exactly when a turn ends and when a permission prompt opens. The Antigravity CLI hooks Orbit installs (SessionStart, PreInvocation, PreToolUse, PostToolUse, Stop) say when a turn and each tool call start and end, but no agy hook reports a permission request. Orbit reads that from the terminal instead: agy's spinner redraws about every 0.1 s while it thinks or runs a command, and at a permission prompt or a question it goes silent with the tool call still pending. A pending tool call over 4 s of silence therefore means Needs you (measured with agy 1.6.5). Orbit starts agy with `--mode auto`, so agy only asks about the calls it doesn't judge safe.
+2. **Agent hooks, where the CLI has them.** Both CLIs report when a turn and each tool call start and end. `orbit setup-hooks claude` adds Orbit's hook to Claude Code's user settings (`~/.claude/settings.json`); `orbit setup-hooks` adds it to Antigravity's global `~/.gemini/config/hooks.json`.
+   - **Claude Code** also reports its prompts. PermissionRequest fires as a permission dialog opens, and also for its questions (AskUserQuestion), so Needs you is exact. It reports no answer, only the tool's end, so Orbit reads the answer from the terminal: the dialog stays silent until a key is pressed, and the spinner redraws about every 0.1 s while an approved command runs. Output more than 2.5 s after the prompt therefore means it was answered (measured with Claude Code 2.1.358). The hook runs in exec form, with no shell, and prints nothing, which Claude reads as no decision.
+   - **Antigravity CLI** hooks (SessionStart, PreInvocation, PreToolUse, PostToolUse, Stop) report no permission request. Orbit reads that from the terminal instead: agy's spinner redraws about every 0.1 s while it thinks or runs a command, and at a permission prompt or a question it goes silent with the tool call still pending. A pending tool call over 4 s of silence therefore means Needs you (measured with agy 1.6.5). Orbit starts agy with `--mode auto`, so agy only asks about the calls it doesn't judge safe.
 3. **Agent transcript, where the CLI writes one.** Claude Code keeps a session log on disk. Eco reads it to tell "turn ended" from "quiet while thinking".
 4. **Terminal output, for every agent.** Output in the last few seconds means Working. Quiet, with the last lines matching that agent's prompt pattern, means Needs you. Quiet with no match means Waiting. Patterns are kept per agent (`claude`, `agy`), so a new CLI only needs a new pattern set.
 
@@ -190,7 +192,7 @@ Brif is the pilot, so 2.0 has to work without Claude Code hooks. Aditum gets the
 
 **Aditum**
 
-- The agent is `claude`. Stop and Notification hooks plus the transcript give exact states from day one.
+- The agent is `claude`. Its hooks report turns, tool calls and permission prompts exactly, so its states are exact from day one.
 - Eco already runs Aditum's watchers and PR reviewer bubbles. Orbit should not duplicate them until it has the watcher and reviewer roles.
 - Release and hotfix branches need a stricter permission policy than Brif before level 3.
 

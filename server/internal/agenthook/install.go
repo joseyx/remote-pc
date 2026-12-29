@@ -86,8 +86,8 @@ func InstallAgy(path, command string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return updateHooksFile(path, func(obj *orderedObject) bool {
-		return obj.set(HookName, entry)
+	return updateHooksFile(path, func(obj *orderedObject) (bool, error) {
+		return obj.set(HookName, entry), nil
 	})
 }
 
@@ -96,12 +96,14 @@ func UninstallAgy(path string) (bool, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	return updateHooksFile(path, func(obj *orderedObject) bool {
-		return obj.remove(HookName)
+	return updateHooksFile(path, func(obj *orderedObject) (bool, error) {
+		return obj.remove(HookName), nil
 	})
 }
 
-func updateHooksFile(path string, change func(*orderedObject) bool) (bool, error) {
+// updateHooksFile applies change to the JSON object in the file at path and writes it back
+// atomically if change reports a change. A change that fails leaves the file as it was.
+func updateHooksFile(path string, change func(*orderedObject) (bool, error)) (bool, error) {
 	original, err := os.ReadFile(path)
 	existed := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -111,7 +113,11 @@ func updateHooksFile(path string, change func(*orderedObject) bool) (bool, error
 	if err != nil {
 		return false, fmt.Errorf("%s no es un JSON válido; no se modificó: %w", path, err)
 	}
-	if !change(obj) {
+	changed, err := change(obj)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w; no se modificó", path, err)
+	}
+	if !changed {
 		return false, nil
 	}
 	out, err := obj.marshalIndent()
@@ -122,11 +128,16 @@ func updateHooksFile(path string, change func(*orderedObject) bool) (bool, error
 		return false, err
 	}
 	if existed {
+		// The backup is private: the file may hold settings its owner keeps from other users.
 		backup := path + ".orbit-backup"
-		if _, err := os.Stat(backup); errors.Is(err, os.ErrNotExist) {
-			if err := os.WriteFile(backup, original, 0o644); err != nil {
+		_, err := os.Stat(backup)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if err := os.WriteFile(backup, original, 0o600); err != nil {
 				return false, fmt.Errorf("no se pudo respaldar %s: %w", path, err)
 			}
+		case err != nil:
+			return false, fmt.Errorf("no se pudo revisar el respaldo de %s; no se modificó: %w", path, err)
 		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".hooks-*.json")

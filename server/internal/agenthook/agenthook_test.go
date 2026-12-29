@@ -89,12 +89,95 @@ func TestRawText(t *testing.T) {
 }
 
 func TestResponse_IsPassThrough(t *testing.T) {
-	if got := string(Response("PreToolUse")); got != `{}` {
+	if got := string(Response(AgentAgy, "PreToolUse")); got != `{}` {
 		t.Fatalf("PreToolUse must answer {} (no decision = normal permission flow), got %s", got)
 	}
 	var stop struct{ Decision string }
-	if err := json.Unmarshal(Response("Stop"), &stop); err != nil || stop.Decision == "" || stop.Decision == "continue" {
-		t.Fatalf("Stop must let the agent stop with a decision other than continue, got %s", Response("Stop"))
+	if err := json.Unmarshal(Response(AgentAgy, "Stop"), &stop); err != nil || stop.Decision == "" || stop.Decision == "continue" {
+		t.Fatalf("Stop must let the agent stop with a decision other than continue, got %s", Response(AgentAgy, "Stop"))
+	}
+	// Claude Code: printed text would become context (UserPromptSubmit, SessionStart) or a decision.
+	for _, ev := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Stop"} {
+		if got := Response(AgentClaude, ev); len(got) != 0 {
+			t.Fatalf("claude %s must print nothing, got %q", ev, got)
+		}
+	}
+}
+
+// Payloads shaped like the examples at https://code.claude.com/docs/en/hooks.
+const claudePreToolUse = `{
+  "session_id": "abc123",
+  "transcript_path": "C:\\Users\\me\\.claude\\projects\\aditum\\abc123.jsonl",
+  "cwd": "C:\\work\\aditum-tar-1150",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {"command": "rm -rf build", "secret": "do-not-keep"},
+  "tool_use_id": "toolu_01ABC"
+}`
+
+const claudeNotification = `{
+  "session_id": "abc123",
+  "cwd": "C:\\work\\aditum-tar-1150",
+  "hook_event_name": "Notification",
+  "message": "Claude needs your permission to use Bash",
+  "notification_type": "permission_prompt"
+}`
+
+func TestParseClaude(t *testing.T) {
+	ev, err := ParseClaude([]byte(claudePreToolUse), testNow)
+	if err != nil {
+		t.Fatalf("ParseClaude: %v", err)
+	}
+	if ev.Agent != AgentClaude || ev.Event != "PreToolUse" || ev.ConversationID != "abc123" || ev.Tool != "Bash" ||
+		ev.ToolCallID != "toolu_01ABC" || ev.Cwd != `C:\work\aditum-tar-1150` || !ev.At.Equal(testNow) {
+		t.Fatalf("unexpected event %+v", ev)
+	}
+	b, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "do-not-keep") || strings.Contains(string(b), "rm -rf") {
+		t.Fatalf("tool input must never be kept: %s", b)
+	}
+	ev, err = ParseClaude([]byte(claudeNotification), testNow)
+	if err != nil || ev.Event != "Notification" || ev.NotificationType != "permission_prompt" {
+		t.Fatalf("notification: %+v, %v", ev, err)
+	}
+	ev, err = ParseClaude([]byte(`{"session_id":"s","hook_event_name":"StopFailure","error":{"type":"rate_limit"}}`), testNow)
+	if err != nil || ev.Error != `{"type":"rate_limit"}` {
+		t.Fatalf("an error of any JSON type is kept as text: %+v, %v", ev, err)
+	}
+	if _, err := ParseClaude([]byte(`{"session_id":"s"}`), testNow); err == nil {
+		t.Fatal("a payload without hook_event_name must be rejected")
+	}
+}
+
+func TestRun_ClaudePrintsNothing(t *testing.T) {
+	var got Event
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("the daemon got an invalid event: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer ts.Close()
+
+	var stdout bytes.Buffer
+	if err := Run(AgentClaude, "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f", strings.NewReader(claudeNotification), &stdout, ts.URL, "", testNow); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want nothing", stdout.String())
+	}
+	if got.Agent != AgentClaude || got.NotificationType != "permission_prompt" || got.SessionID != "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f" {
+		t.Fatalf("daemon got %+v", got)
+	}
+	stdout.Reset()
+	if err := Run(AgentClaude, "", strings.NewReader("garbage"), &stdout, "http://127.0.0.1:1", "", testNow); err == nil || stdout.Len() != 0 {
+		t.Fatalf("bad payload: err=%v stdout=%q", err, stdout.String())
 	}
 }
 

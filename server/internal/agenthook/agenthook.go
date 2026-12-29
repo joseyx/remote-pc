@@ -19,8 +19,11 @@ import (
 	"time"
 )
 
-// AgentAgy is Antigravity CLI, the agent Brif bubbles run.
-const AgentAgy = "agy"
+// The agent CLIs whose hooks Orbit reads.
+const (
+	AgentAgy    = "agy"    // Antigravity CLI, the agent Brif bubbles run
+	AgentClaude = "claude" // Claude Code, the agent Aditum bubbles run
+)
 
 const (
 	// maxPayload bounds what is read from stdin. PostToolUse carries the whole tool result, which
@@ -49,6 +52,8 @@ type Event struct {
 	TerminationReason  string    `json:"terminationReason,omitempty"`
 	FullyIdle          *bool     `json:"fullyIdle,omitempty"`
 	Error              string    `json:"error,omitempty"`
+	NotificationType   string    `json:"notificationType,omitempty"` // Claude Code's Notification kind, such as permission_prompt
+	Source             string    `json:"source,omitempty"`           // why a Claude Code session started: startup, resume, clear or compact
 	At                 time.Time `json:"at"`
 }
 
@@ -99,6 +104,55 @@ func ParseAgy(raw []byte, now time.Time) (Event, error) {
 	return ev, nil
 }
 
+// claudePayload mirrors the fields Orbit keeps from a Claude Code hook payload (snake_case, as
+// documented at https://code.claude.com/docs/en/hooks). tool_input, tool_response, prompt and
+// last_assistant_message are left out on purpose.
+type claudePayload struct {
+	HookEventName    string          `json:"hook_event_name"`
+	SessionID        string          `json:"session_id"`
+	Cwd              string          `json:"cwd"`
+	TranscriptPath   string          `json:"transcript_path"`
+	ToolName         string          `json:"tool_name"`
+	ToolUseID        string          `json:"tool_use_id"`
+	NotificationType string          `json:"notification_type"`
+	Source           string          `json:"source"`
+	Reason           string          `json:"reason"`
+	Error            json.RawMessage `json:"error"`
+}
+
+// ParseClaude turns a Claude Code hook payload into an Event stamped with now. Claude's session ID
+// plays the part of agy's conversation ID.
+func ParseClaude(raw []byte, now time.Time) (Event, error) {
+	var p claudePayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Event{}, fmt.Errorf("payload de hook inválido: %w", err)
+	}
+	if strings.TrimSpace(p.HookEventName) == "" {
+		return Event{}, errors.New("el payload no trae hook_event_name")
+	}
+	return Event{
+		Agent:             AgentClaude,
+		Event:             p.HookEventName,
+		ConversationID:    p.SessionID,
+		Cwd:               p.Cwd,
+		TranscriptPath:    p.TranscriptPath,
+		Tool:              p.ToolName,
+		ToolCallID:        clip(p.ToolUseID),
+		NotificationType:  p.NotificationType,
+		Source:            p.Source,
+		TerminationReason: clip(p.Reason),
+		Error:             rawText(p.Error),
+		At:                now,
+	}, nil
+}
+
+func clip(s string) string {
+	if len(s) > maxText {
+		return s[:maxText]
+	}
+	return s
+}
+
 // rawText renders a JSON value of unknown type as short text: a string unquoted, null or nothing
 // as "", anything else as its JSON.
 func rawText(raw json.RawMessage) string {
@@ -132,11 +186,18 @@ func cleanSessionID(id string) string {
 	return id
 }
 
-// Response is what the hook prints to stdout so the CLI carries on as if no hook ran. An empty
-// object is a pass-through for PreToolUse (the normal permission prompt still appears), PostToolUse
-// and SessionStart. Stop documents its decision as required, and any value except "continue" lets
-// the agent stop.
-func Response(event string) []byte {
+// Response is what the hook prints to stdout so the CLI carries on as if no hook ran.
+//
+// Antigravity CLI: an empty object is a pass-through for PreToolUse (the normal permission prompt
+// still appears, checked with agy 1.6.5), PostToolUse and SessionStart. Stop documents its decision
+// as required, and any value except "continue" lets the agent stop.
+//
+// Claude Code: nothing at all. An exit 0 with empty stdout is "no decision" for every event, while
+// text printed for UserPromptSubmit or SessionStart would be added to the agent's context.
+func Response(agent, event string) []byte {
+	if agent == AgentClaude {
+		return nil
+	}
 	if event == "Stop" {
 		return []byte(`{"decision":"stop"}`)
 	}
@@ -185,10 +246,14 @@ func Run(agent, sessionID string, stdin io.Reader, stdout io.Writer, baseURL, to
 	switch agent {
 	case AgentAgy:
 		ev, err = ParseAgy(raw, now)
+	case AgentClaude:
+		ev, err = ParseClaude(raw, now)
 	default:
-		err = fmt.Errorf("agente de hook desconocido: %q (válido: %s)", agent, AgentAgy)
+		err = fmt.Errorf("agente de hook desconocido: %q (válidos: %s, %s)", agent, AgentAgy, AgentClaude)
 	}
-	_, _ = stdout.Write(Response(ev.Event))
+	if out := Response(agent, ev.Event); len(out) > 0 {
+		_, _ = stdout.Write(out)
+	}
 	if readErr != nil {
 		return readErr
 	}

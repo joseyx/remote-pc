@@ -27,6 +27,7 @@ const (
 const (
 	HookRunning     = "running"      // a turn is in progress
 	HookToolPending = "tool_pending" // a tool call started and has not finished: running, or waiting on a permission prompt
+	HookPrompt      = "prompt"       // the CLI said it shows a permission prompt (Claude Code's Notification hook)
 	HookTurnEnded   = "turn_ended"   // the execution loop stopped; the agent waits for the user
 )
 
@@ -50,11 +51,15 @@ type Config struct {
 	WorkingWindow time.Duration
 	// StuckAfter is how long a turn may go without a hook event before it counts as stuck.
 	StuckAfter time.Duration
+	// PromptSettle is how long after a reported prompt its dialog may still be drawing: output
+	// after that means the user answered it. It covers the hook's report to the daemon (at most
+	// 1.5 s), which the CLI may wait for before it draws the dialog.
+	PromptSettle time.Duration
 }
 
 // DefaultConfig matches the design doc: output in the last few seconds means working, and 15
 // minutes without progress means stuck.
-var DefaultConfig = Config{WorkingWindow: 4 * time.Second, StuckAfter: 15 * time.Minute}
+var DefaultConfig = Config{WorkingWindow: 4 * time.Second, StuckAfter: 15 * time.Minute, PromptSettle: 2500 * time.Millisecond}
 
 // Hook is the latest hook-reported state of the conversation running in a terminal.
 type Hook struct {
@@ -63,6 +68,8 @@ type Hook struct {
 	Error string // the error the turn ended with
 	// TurnStartedAt is when the current (or last) turn started.
 	TurnStartedAt time.Time
+	// PromptAt is when the prompt of HookPrompt opened; when zero, UpdatedAt stands in.
+	PromptAt time.Time
 	// UpdatedAt is when the last hook event happened.
 	UpdatedAt time.Time
 }
@@ -97,7 +104,27 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 			}
 			return Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: h.UpdatedAt}
 		}
-		if h.State == HookToolPending && quiet(sig, now, cfg) {
+		state := h.State
+		if state == HookPrompt {
+			// The CLI itself reported the prompt: no need to wait for its terminal to go silent.
+			// Claude Code reports no answer, only the tool's end, so output resumed after the dialog
+			// was drawn means the user answered it: the tool call is running (Claude Code 2.1.358
+			// draws the dialog as the hook runs, then stays silent until a key is pressed; its spinner
+			// redraws about every 0.1 s while an approved command runs).
+			promptAt := h.PromptAt
+			if promptAt.IsZero() {
+				promptAt = h.UpdatedAt
+			}
+			if !answered(sig, promptAt, now, cfg) {
+				since := promptAt
+				if sig.LastOutput.Sub(promptAt) > cfg.PromptSettle {
+					since = sig.LastOutput // answered, then silent again: waiting since the output stopped
+				}
+				return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Since: since}
+			}
+			state = HookToolPending
+		}
+		if state == HookToolPending && quiet(sig, now, cfg) {
 			// An agent at work never leaves its terminal at rest: agy's spinner redraws about every
 			// 0.1 s while it thinks and while a command runs. At a permission prompt or a question
 			// the terminal goes silent with the tool call still pending (Antigravity CLI 1.6.5).
@@ -109,7 +136,7 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 			return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Since: since}
 		}
 		tool := ""
-		if h.State == HookToolPending {
+		if state == HookToolPending {
 			tool = h.Tool
 		}
 		if cfg.StuckAfter > 0 && !h.UpdatedAt.IsZero() && now.Sub(h.UpdatedAt) >= cfg.StuckAfter {
@@ -138,6 +165,13 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 // terminal that never wrote anything tells nothing, so it is not quiet.
 func quiet(sig Signals, now time.Time, cfg Config) bool {
 	return !sig.LastOutput.IsZero() && now.Sub(sig.LastOutput) > cfg.WorkingWindow
+}
+
+// answered reports whether the terminal is writing again since a reported prompt: recent output
+// that came more than PromptSettle after the prompt, so it is not the dialog being drawn.
+func answered(sig Signals, promptAt, now time.Time, cfg Config) bool {
+	return !sig.LastOutput.IsZero() && now.Sub(sig.LastOutput) <= cfg.WorkingWindow &&
+		sig.LastOutput.Sub(promptAt) > cfg.PromptSettle
 }
 
 // Tracker remembers since when each terminal has been in its state, for the states whose signals
