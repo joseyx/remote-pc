@@ -20,6 +20,17 @@ var AllAgents = []string{AgentClaude, AgentAgy}
 // as agy allows. --mode applies to that session only; agy's saved settings stay as they are.
 const AgyCommand = "agy --mode auto"
 
+// NormalizeSessionRole is the canonical form of a terminal role as a client sends it: lower case,
+// without surrounding spaces, and "shell" when empty. Orbit compares roles exactly ("agy",
+// "claude", "server"), among other places when it restores terminals after a restart.
+func NormalizeSessionRole(role string) string {
+	r := strings.ToLower(strings.TrimSpace(role))
+	if r == "" {
+		return "shell"
+	}
+	return r
+}
+
 // LaunchCommand is the command line that starts a terminal of the given role: a bare "agy" for an
 // agy terminal becomes AgyCommand. Any other command, an agy one with its own flags included, is
 // kept as given.

@@ -142,6 +142,25 @@ func TestLaunchCommand(t *testing.T) {
 	}
 }
 
+func TestNormalizeSessionRole(t *testing.T) {
+	for in, want := range map[string]string{
+		"AGY":      AgentAgy,
+		" Claude ": AgentClaude,
+		"":         "shell",
+		"  ":       "shell",
+		"server":   "server",
+	} {
+		if got := NormalizeSessionRole(in); got != want {
+			t.Errorf("NormalizeSessionRole(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// A rewritten agy command is only ever stored with the exact role the restore check knows.
+	role := NormalizeSessionRole("AGY")
+	if role != AgentAgy || LaunchCommand(role, "agy") != AgyCommand {
+		t.Errorf("an AGY request must be stored as role %q with %q, got %q", AgentAgy, AgyCommand, role)
+	}
+}
+
 func TestWorkspaceAllowedAgentsPersistence(t *testing.T) {
 	tmpDir := t.TempDir()
 	wsDir := filepath.Join(tmpDir, "repo")
