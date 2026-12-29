@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"orbit/internal/agenthook"
 	"orbit/internal/bubble"
 	"orbit/internal/config"
 	"orbit/internal/daemon"
@@ -74,22 +75,25 @@ func RunDiagnostics(cfg *config.Config, version string) *Report {
 	// 5. Claude Desktop MCP
 	report.Items = append(report.Items, checkClaudeDesktop())
 
-	// 6. Obsidian Vaults
+	// 6. Antigravity CLI MCP
+	report.Items = append(report.Items, checkAntigravity())
+
+	// 7. Obsidian Vaults
 	report.Items = append(report.Items, checkObsidian())
 
-	// 7. Network & Port
+	// 8. Network & Port
 	report.Items = append(report.Items, checkNetwork(cfg))
 
-	// 8. Windscribe VPN CLI
+	// 9. Windscribe VPN CLI
 	report.Items = append(report.Items, checkVPN())
 
-	// 9. Data Directory & Permissions
+	// 10. Data Directory & Permissions
 	report.Items = append(report.Items, checkStorage(cfg))
 
-	// 10. Orbit Daemon Active Status
+	// 11. Orbit Daemon Active Status
 	report.Items = append(report.Items, checkDaemon(cfg))
 
-	// 11. Universal Workspaces Abstraction
+	// 12. Universal Workspaces Abstraction
 	report.Items = append(report.Items, checkWorkspaces(cfg))
 
 	// Count metrics
@@ -296,6 +300,49 @@ func checkClaudeDesktop() CheckItem {
 		Details:     fmt.Sprintf("Configuración: %s", configPath),
 		Remediation: "Ejecuta 'orbit setup-mcp' para vincularlo con un solo comando",
 	}
+}
+
+// checkAntigravity reports whether Orbit's MCP server is registered in Antigravity CLI's global MCP
+// file, the only one agy reads.
+func checkAntigravity() CheckItem {
+	home, _ := os.UserHomeDir()
+	return checkAntigravityAt(home, home != "" && mcp.AgyInstalled(home))
+}
+
+func checkAntigravityAt(home string, installed bool) CheckItem {
+	item := CheckItem{Category: "Agentes IA (MCP)", Name: "Antigravity CLI"}
+	if !installed {
+		item.Status = StatusOK
+		item.Message = "Antigravity CLI no está instalado (opcional)"
+		return item
+	}
+	path := agenthook.AgyGlobalMCPPath(home)
+	item.Details = fmt.Sprintf("Configuración: %s", path)
+	var root struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	data, err := os.ReadFile(path)
+	switch {
+	case err != nil && !os.IsNotExist(err):
+		item.Status = StatusWarning
+		item.Message = "No se pudo leer la configuración MCP de Antigravity CLI"
+		item.Remediation = "Revisa los permisos del archivo"
+		return item
+	case err == nil && json.Unmarshal(data, &root) != nil:
+		item.Status = StatusWarning
+		item.Message = "Formato JSON inválido en mcp_config.json"
+		item.Remediation = "Revisa la sintaxis o ejecuta 'orbit setup-mcp'"
+		return item
+	}
+	if _, ok := root.MCPServers[agenthook.MCPServerName]; ok {
+		item.Status = StatusOK
+		item.Message = "Servidor Orbit MCP registrado en Antigravity CLI"
+		return item
+	}
+	item.Status = StatusWarning
+	item.Message = "Antigravity CLI instalado pero sin Orbit MCP vinculado"
+	item.Remediation = "Ejecuta 'orbit setup-mcp' para que agy pueda usar las herramientas de Orbit, como report_status"
+	return item
 }
 
 func checkObsidian() CheckItem {
