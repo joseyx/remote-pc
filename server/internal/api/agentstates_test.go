@@ -110,7 +110,7 @@ func TestConversationsBySession(t *testing.T) {
 }
 
 func TestFillAgentStates(t *testing.T) {
-	s := &Server{agents: newAgentStore(10), agentTracker: agentstate.NewTracker()}
+	s := &Server{agents: newAgentStore(10), reports: newAgentReportStore(10), agentTracker: agentstate.NewTracker()}
 	now := time.Now()
 	created := now.Add(-time.Hour)
 	quiet := now.Add(-time.Minute)

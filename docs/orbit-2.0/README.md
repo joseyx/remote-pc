@@ -57,7 +57,10 @@ Every state except Offline puts the bubble in your inbox. Answering, instructing
 
 Signals, from most to least trusted:
 
-1. **Agent report (MCP).** A new tool, `report_status(state, summary)`, that the agent calls when it starts, gets blocked and finishes. It carries the meaning: "adding retries to the scraper, 3 of 5 criteria done". The run brief tells the agent to call it.
+1. **Agent report (MCP).** Orbit's MCP tool `report_status(state, summary)`, with `state` set to `working`, `blocked` or `done`. The agent calls it when it starts, gets blocked and finishes. It carries the meaning: "adding retries to the scraper, 3 of 5 criteria done". The run brief tells the agent to call it.
+   - The report goes to the agent's own terminal. Orbit finds it from `ORBIT_SESSION_ID`, which Claude Code passes on to its MCP servers (checked with Claude Code 2.1.358). Without it, the report goes to the only agent terminal of the bubble that the MCP server's folder belongs to. When Orbit finds no terminal, it doesn't keep the report, and the tool tells the agent.
+   - A report counts only for the turn in which it was made. One from before the turn started, or before `/clear`, is ignored. When the turn ends, `done` shows as Done and `blocked` as Needs you. `working` only adds the summary. A hook error or an open prompt wins over the report. For an agent without hooks, a report counts until its terminal writes output more than 1 minute after it.
+   - The summary is one line of at most 280 characters, shown under the card's status line. Reports are kept in memory only: the agent reports again on its next turn.
 2. **Agent hooks, where the CLI has them.** Both CLIs report when a turn and each tool call start and end. `orbit setup-hooks claude` adds Orbit's hook to Claude Code's user settings (`~/.claude/settings.json`); `orbit setup-hooks` adds it to Antigravity's global `~/.gemini/config/hooks.json`.
    - **Claude Code** also reports its prompts. PermissionRequest fires as a permission dialog opens, and also for its questions (AskUserQuestion), so Needs you is exact. It reports no answer, only the tool's end, so Orbit reads the answer from the terminal: the dialog stays silent until a key is pressed, and the spinner redraws about every 0.1 s while an approved command runs. Output more than 2.5 s after the prompt therefore means it was answered (measured with Claude Code 2.1.358). The hook runs in exec form, with no shell, and prints nothing, which Claude reads as no decision.
    - **Antigravity CLI** hooks (SessionStart, PreInvocation, PreToolUse, PostToolUse, Stop) report no permission request. Orbit reads that from the terminal instead: agy's spinner redraws about every 0.1 s while it thinks or runs a command, and at a permission prompt or a question it goes silent with the tool call still pending. A pending tool call over 4 s of silence therefore means Needs you (measured with agy 1.6.5). Orbit starts agy with `--mode auto`, so agy only asks about the calls it doesn't judge safe.
@@ -70,7 +73,7 @@ Rules:
 - New terminal output always moves the state back to Working.
 - Stuck is computed: Working with no new report or ticked criterion for 15 minutes (configurable), or the same error line three times.
 
-The state lives on the session (`agentState`, `stateSince`, `stateReason`, `summary`). It is pushed over `/ws/events` as an `agents` event, and every change is written to the activity timeline.
+The state lives on the session (`agentState`, `stateSince`, `stateReason`, `agentSummary`). It is pushed over `/ws/events` as an `agents` event, and every change is written to the activity timeline.
 
 ## Control tower
 

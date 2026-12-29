@@ -1,7 +1,8 @@
 // Agent states (Orbit 2.0): what each agent terminal is doing, shown on the bubble cards and the
-// terminal tabs. The daemon computes the state of every agent terminal from its CLI's hooks and its
-// output, and serves it with the terminal list (agentState, stateSince, stateReason, agentTool,
-// stateDetail); this file only words it. See docs/orbit-2.0/README.md#agent-state-model.
+// terminal tabs. The daemon computes the state of every agent terminal from its CLI's hooks, its
+// output and the agent's own report_status, and serves it with the terminal list (agentState,
+// stateSince, stateReason, agentTool, stateDetail, agentSummary); this file only words it. See
+// docs/orbit-2.0/README.md#agent-state-model.
 
 // urgency orders the states when a bubble has several agents: the card shows the one that most
 // needs you.
@@ -32,6 +33,8 @@ function agentStateDetail(s) {
         case 'hook_running': return 'pensando';
         case 'hook_turn_ended': return 'terminó su turno';
         case 'hook_error': return s.stateDetail ? `error: ${s.stateDetail}` : 'terminó con un error';
+        case 'report_done': return 'tarea lista';
+        case 'report_blocked': return 'pidió tu ayuda';
         case 'no_progress': return `sin avances hace 15 min${s.agentTool ? ` · ${s.agentTool}` : ''}`;
         case 'output': return 'escribiendo en la terminal';
         case 'quiet': return 'terminal quieta';
@@ -74,11 +77,13 @@ function agentTitleText(s, info, detail) {
     const parts = [`${name}: ${info.label}`];
     if (detail) parts.push(detail);
     if (s.stateSince) parts.push(`desde hace ${formatAgentDuration(s.stateSince)}`);
+    if (s.agentSummary) parts.push(`«${s.agentSummary}»`);
     return parts.join(' · ');
 }
 
 // The status line of a bubble card: the state of its most urgent agent, what it is doing and for
-// how long, plus how many other agents the bubble runs. Empty without agent terminals.
+// how long, plus how many other agents the bubble runs, and below it the agent's own summary from
+// report_status. Empty without agent terminals.
 function agentStatusLineHtml(b) {
     const agents = bubbleAgentSessions(b);
     if (agents.length === 0) return '';
@@ -98,6 +103,7 @@ function agentStatusLineHtml(b) {
             ${s.stateSince ? `<span class="agent-state-since" data-agent-since="${escapeHtml(s.stateSince)}">${formatAgentDuration(s.stateSince)}</span>` : ''}
             ${others > 0 ? `<span class="agent-state-more" title="${escapeHtml(othersTitle)}">+${others}</span>` : ''}
         </div>
+        ${s.agentSummary ? `<div class="agent-summary-line ${info.cls}" title="${escapeHtml(s.agentSummary)}">${escapeHtml(s.agentSummary)}</div>` : ''}
     `;
 }
 

@@ -64,12 +64,13 @@ type Server struct {
 
 	projectMgr    *project.Manager
 	projectStarts sync.Map // "<project>/<task key>" while its bubble is being created
-	githubStore  *githubprs.Store
-	githubPoller *githubprs.Poller
+	githubStore   *githubprs.Store
+	githubPoller  *githubprs.Poller
 
 	notesMgr *notes.Manager
 
 	agents        *agentStore
+	reports       *agentReportStore
 	agentTracker  *agentstate.Tracker
 	agentStatesMu sync.Mutex // one terminal listing at a time, see listSessionsWithAgentStates
 	agentWatcher  *agentStateWatcher
@@ -114,6 +115,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		githubPoller:  githubPoller,
 		notesMgr:      notesMgr,
 		agents:        newAgentStore(maxAgentConversations),
+		reports:       newAgentReportStore(maxAgentReports),
 		agentTracker:  agentstate.NewTracker(),
 	}
 }
@@ -149,6 +151,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /ws/events", s.withAuth(s.handleEventsWebSocket))
 	mux.HandleFunc("GET /api/agents", s.withAuth(s.handleListAgents))
 	mux.HandleFunc("POST /api/agents/hook-events", s.withAuth(s.handleAgentHookEvent))
+	mux.HandleFunc("POST /api/agents/reports", s.withAuth(s.handleAgentReport))
 
 	// VPN Controls
 	mux.HandleFunc("GET /api/vpn/status", s.withAuth(s.handleVPNStatus))
@@ -2108,5 +2111,3 @@ func (s *Server) handleGroqWhisperTranscribe(w http.ResponseWriter, r *http.Requ
 		"segments":      res.Segments,
 	})
 }
-
-

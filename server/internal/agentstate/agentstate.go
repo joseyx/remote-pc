@@ -1,11 +1,13 @@
 // Package agentstate computes the state of each agent terminal for Orbit 2.0 (see
 // docs/orbit-2.0/README.md#agent-state-model) from the signals Orbit has about it: the terminal's
-// process and output, and the hook events of the agent's CLI.
+// process and output, the hook events of the agent's CLI, and the agent's own report_status.
 //
 // Signals are ranked: a hook event (an explicit report from the CLI) wins over what the terminal
-// output suggests, which is only used when the CLI sends no hooks (Claude Code today, or agy without
-// Orbit's hook installed). The one exception combines both: a pending tool call over a terminal
-// that went silent is a prompt waiting on the user, since the hooks report no permission requests.
+// output suggests, which is only used when the CLI sends no hooks (a CLI without Orbit's hook
+// installed). The agent's report adds what neither can tell: that its task is done, or that it is
+// blocked on the user, once its turn ends. Two rules combine hooks and output: a pending tool call
+// over a terminal that went silent is a prompt waiting on the user (agy reports no permission
+// requests), and output resumed after a reported prompt means the user answered it.
 package agentstate
 
 import (
@@ -19,7 +21,7 @@ const (
 	NeedsYou = "needs_you" // waiting on a permission prompt, a question or after an error
 	Waiting  = "waiting"   // the turn ended without a question: it waits for new instructions
 	Stuck    = "stuck"     // working, but without progress for Config.StuckAfter
-	Done     = "done"      // reported finished (set by report_status, a later step)
+	Done     = "done"      // the agent reported its task finished, and its turn ended
 	Offline  = "offline"   // no agent process: the terminal exited
 )
 
@@ -29,6 +31,13 @@ const (
 	HookToolPending = "tool_pending" // a tool call started and has not finished: running, or waiting on a permission prompt
 	HookPrompt      = "prompt"       // the CLI said it shows a permission prompt (Claude Code's Notification hook)
 	HookTurnEnded   = "turn_ended"   // the execution loop stopped; the agent waits for the user
+)
+
+// States an agent reports with report_status.
+const (
+	ReportWorking = "working" // it started or is making progress
+	ReportBlocked = "blocked" // it needs a decision or help from the user to go on
+	ReportDone    = "done"    // it finished its task
 )
 
 // Reasons name the signal that decided a state; the Cockpit words them for each card.
@@ -42,6 +51,8 @@ const (
 	ReasonNoProgress    = "no_progress"     // a turn is in progress but no hook event came for StuckAfter
 	ReasonOutput        = "output"          // recent terminal output (no hook events)
 	ReasonQuiet         = "quiet"           // no recent terminal output (no hook events)
+	ReasonReportDone    = "report_done"     // the agent reported its task done (Result.Summary says what)
+	ReasonReportBlocked = "report_blocked"  // the agent reported it needs the user (Result.Summary says why)
 )
 
 // Config holds the thresholds of the state model.
@@ -55,11 +66,20 @@ type Config struct {
 	// after that means the user answered it. It covers the hook's report to the daemon (at most
 	// 1.5 s), which the CLI may wait for before it draws the dialog.
 	PromptSettle time.Duration
+	// ReportOutputGrace is, for a CLI without hooks, how long the terminal may keep writing after a
+	// report before the report stops counting: without hooks Orbit cannot see a new turn start, and
+	// an agent writes its last message right after reporting.
+	ReportOutputGrace time.Duration
 }
 
 // DefaultConfig matches the design doc: output in the last few seconds means working, and 15
 // minutes without progress means stuck.
-var DefaultConfig = Config{WorkingWindow: 4 * time.Second, StuckAfter: 15 * time.Minute, PromptSettle: 2500 * time.Millisecond}
+var DefaultConfig = Config{
+	WorkingWindow:     4 * time.Second,
+	StuckAfter:        15 * time.Minute,
+	PromptSettle:      2500 * time.Millisecond,
+	ReportOutputGrace: time.Minute,
+}
 
 // Hook is the latest hook-reported state of the conversation running in a terminal.
 type Hook struct {
@@ -74,11 +94,19 @@ type Hook struct {
 	UpdatedAt time.Time
 }
 
+// Report is the agent's latest report_status for its terminal.
+type Report struct {
+	State   string // ReportWorking, ReportBlocked or ReportDone
+	Summary string // one line on what the agent does, needs or finished
+	At      time.Time
+}
+
 // Signals is what Orbit knows about one agent terminal.
 type Signals struct {
 	Running    bool      // the terminal's process is alive
 	LastOutput time.Time // last PTY output; zero if none
 	Hook       *Hook     // nil when the CLI sent no hook events for this terminal
+	Report     *Report   // nil when the agent never called report_status from this terminal
 }
 
 // Result is the computed state of one agent terminal.
@@ -87,6 +115,8 @@ type Result struct {
 	Reason string
 	Tool   string // the tool in use, for ReasonHookTool, ReasonHookPrompt and ReasonNoProgress
 	Detail string // the error text, for ReasonHookError
+	// Summary is the agent's own line from its report, while the report still describes its work.
+	Summary string
 	// Since is when the signals put the start of this state; zero when they cannot tell (the
 	// Tracker then keeps the time it first saw the state).
 	Since time.Time
@@ -97,10 +127,22 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 	if !sig.Running {
 		return Result{State: Offline, Reason: ReasonExited}
 	}
+	rep := currentReport(sig, cfg)
+	r := compute(sig, rep, now, cfg)
+	if rep != nil {
+		r.Summary = rep.Summary
+	}
+	return r
+}
+
+func compute(sig Signals, rep *Report, now time.Time, cfg Config) Result {
 	if h := sig.Hook; h != nil {
 		if h.State == HookTurnEnded {
 			if h.Error != "" {
 				return Result{State: NeedsYou, Reason: ReasonHookError, Detail: h.Error, Since: h.UpdatedAt}
+			}
+			if r, ok := reported(rep, later(h.UpdatedAt, rep)); ok {
+				return r // the turn ended on the agent's own report: done, or blocked on the user
 			}
 			return Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: h.UpdatedAt}
 		}
@@ -139,8 +181,9 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 		if state == HookToolPending {
 			tool = h.Tool
 		}
-		if cfg.StuckAfter > 0 && !h.UpdatedAt.IsZero() && now.Sub(h.UpdatedAt) >= cfg.StuckAfter {
-			return Result{State: Stuck, Reason: ReasonNoProgress, Tool: tool, Since: h.UpdatedAt.Add(cfg.StuckAfter)}
+		progress := later(h.UpdatedAt, rep) // a report is progress too
+		if cfg.StuckAfter > 0 && !progress.IsZero() && now.Sub(progress) >= cfg.StuckAfter {
+			return Result{State: Stuck, Reason: ReasonNoProgress, Tool: tool, Since: progress.Add(cfg.StuckAfter)}
 		}
 		since := h.TurnStartedAt
 		if since.IsZero() {
@@ -154,11 +197,61 @@ func Compute(sig Signals, now time.Time, cfg Config) Result {
 	if !sig.LastOutput.IsZero() && now.Sub(sig.LastOutput) <= cfg.WorkingWindow {
 		return Result{State: Working, Reason: ReasonOutput}
 	}
-	r := Result{State: Waiting, Reason: ReasonQuiet}
+	var quietSince time.Time
 	if !sig.LastOutput.IsZero() {
-		r.Since = sig.LastOutput.Add(cfg.WorkingWindow)
+		quietSince = sig.LastOutput.Add(cfg.WorkingWindow)
 	}
-	return r
+	if r, ok := reported(rep, later(quietSince, rep)); ok {
+		return r
+	}
+	return Result{State: Waiting, Reason: ReasonQuiet, Since: quietSince}
+}
+
+// currentReport is the agent's report while it still describes its work. With hooks, that is a
+// report made in the current turn (or the last one, once it ended): a new turn starts without one.
+// Without hooks, it is a report the terminal did not keep writing long after.
+func currentReport(sig Signals, cfg Config) *Report {
+	rep := sig.Report
+	if rep == nil || rep.State == "" {
+		return nil
+	}
+	if h := sig.Hook; h != nil {
+		start := h.TurnStartedAt
+		if start.IsZero() {
+			start = h.UpdatedAt // no turn yet (a session that only started): older reports are stale
+		}
+		if rep.At.Before(start) {
+			return nil
+		}
+		return rep
+	}
+	if sig.LastOutput.Sub(rep.At) > cfg.ReportOutputGrace {
+		return nil
+	}
+	return rep
+}
+
+// reported is the state an idle agent's report gives: Done for done, Needs you for blocked. A
+// working report changes nothing on an idle terminal.
+func reported(rep *Report, since time.Time) (Result, bool) {
+	if rep == nil {
+		return Result{}, false
+	}
+	switch rep.State {
+	case ReportDone:
+		return Result{State: Done, Reason: ReasonReportDone, Since: since}, true
+	case ReportBlocked:
+		return Result{State: NeedsYou, Reason: ReasonReportBlocked, Since: since}, true
+	}
+	return Result{}, false
+}
+
+// later is the later of t and the report's time.
+func later(t time.Time, rep *Report) time.Time {
+	if rep != nil && rep.At.After(t) {
+		return rep.At
+	}
+	return t
 }
 
 // quiet reports whether the terminal has been silent for longer than the working window. A
