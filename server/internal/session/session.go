@@ -444,8 +444,15 @@ func (m *Manager) checkActivityTransitions(now time.Time) {
 
 	transitioned := false
 	for _, s := range sessions {
+		last := s.lastOutputUnix.Load()
 		if s.wasWorking.Load() && s.ActivityStateAt(now) != ActivityStateWorking {
 			if s.wasWorking.CompareAndSwap(true, false) {
+				if s.lastOutputUnix.Load() != last {
+					// Output arrived during this check, and markOutput did not notify because the
+					// session still looked busy: keep it busy so its settling is reported later.
+					s.wasWorking.Store(true)
+					continue
+				}
 				transitioned = true
 			}
 		}
@@ -922,6 +929,8 @@ func CleanTailLines(raw []byte, maxLines int) []string {
 	rawLines := strings.Split(cleaned, "\n")
 	lines := make([]string, 0, len(rawLines))
 	for _, line := range rawLines {
+		// A CRLF line ending (ConPTY writes them) is not an overwrite: drop it first.
+		line = strings.TrimSuffix(line, "\r")
 		// Handle carriage return overwrites on a single terminal line (e.g. spinners/progress)
 		if idx := strings.LastIndexByte(line, '\r'); idx >= 0 {
 			line = line[idx+1:]
@@ -963,8 +972,11 @@ func stripANSI(b []byte) string {
 					}
 					i++
 				}
-			default: // Two-byte ESC sequence
+			default: // ESC, any intermediate bytes (0x20..0x2F, e.g. the "(" of ESC ( B), final byte
 				i++
+				for i < len(b) && b[i] >= 0x20 && b[i] <= 0x2f {
+					i++
+				}
 			}
 			continue
 		}

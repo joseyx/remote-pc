@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -24,21 +25,34 @@ func AgyGlobalHooksPath(home string) string {
 	return filepath.Join(home, ".gemini", "config", "hooks.json")
 }
 
-// AgyHookCommand builds the command Antigravity runs for Orbit's hook (through cmd.exe on Windows
-// and sh elsewhere). The executable path is quoted because it may contain spaces.
+// AgyHookCommand builds the command Antigravity runs for Orbit's hook: through cmd.exe on Windows,
+// as its docs state, and presumably through sh elsewhere. Paths are quoted for that shell because
+// they may contain spaces or shell characters.
 func AgyHookCommand(exePath string, extraArgs ...string) string {
-	parts := []string{quoteArg(exePath), "hook", AgentAgy}
+	return agyHookCommandFor(runtime.GOOS, exePath, extraArgs...)
+}
+
+func agyHookCommandFor(goos, exePath string, extraArgs ...string) string {
+	parts := []string{quoteArgFor(goos, exePath), "hook", AgentAgy}
 	for _, a := range extraArgs {
-		parts = append(parts, quoteArg(a))
+		parts = append(parts, quoteArgFor(goos, a))
 	}
 	return strings.Join(parts, " ")
 }
 
-func quoteArg(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\"&|<>^()") {
+// quoteArgFor quotes s for the shell that runs hook commands on goos. A plain path is left as is.
+func quoteArgFor(goos, s string) string {
+	if goos == "windows" {
+		if s != "" && !strings.ContainsAny(s, " \t\"&|<>^()") {
+			return s
+		}
+		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	}
+	// POSIX sh: nothing inside single quotes is special; a single quote is written as '\''.
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:=@%+,-") == "" {
 		return s
 	}
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // agyEntry is Orbit's hook entry for Antigravity CLI: the turn and tool events Orbit follows, each
@@ -64,7 +78,9 @@ func agyEntry(command string) map[string]any {
 // InstallAgy writes Orbit's entry into the hooks file at path, creating the file if needed and
 // leaving every other hook, and the order of the entries, as it was. Before the first change to an
 // existing file it saves a copy next to it as hooks.json.orbit-backup. It reports whether the file
-// changed; a file that is not valid JSON is left alone and reported as an error.
+// changed. An empty file (or one holding only whitespace) counts as having no hooks, since there is
+// nothing in it to lose; any other file that is not a valid JSON object is left alone and reported
+// as an error.
 func InstallAgy(path, command string) (bool, error) {
 	entry, err := json.Marshal(agyEntry(command))
 	if err != nil {

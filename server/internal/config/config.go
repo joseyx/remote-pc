@@ -37,7 +37,59 @@ func GetDataDir() string {
 	home, _ := os.UserHomeDir()
 	base := filepath.Base(exeDir)
 
-	// Search order for data directory:
+	if dir, ok := firstExistingDataDir(dataDirCandidates(exeDir, home)); ok {
+		return dir
+	}
+
+	// 3. Fallback: choose the best location to initialize data
+	var targetDir string
+	if strings.EqualFold(base, "server") || strings.EqualFold(base, "bin") {
+		targetDir = filepath.Join(exeDir, "..", "data")
+	} else {
+		targetDir = filepath.Join(exeDir, "data")
+	}
+	_ = os.MkdirAll(targetDir, 0755)
+	if !hasDataFiles(targetDir) {
+		migrateExistingData(targetDir, hasDataFiles)
+	}
+	return filepath.Clean(targetDir)
+}
+
+// FindDataDir finds the data folder of this binary's daemon as GetDataDir does, but only looks: it
+// creates no folder and migrates nothing, so short-lived clients such as `orbit hook` can call it
+// on every run. Relative paths (in ORBIT_DATA_DIR or the bare "data" candidate) are read against
+// the executable's folder, as the daemon reads them after changing into that folder, never against
+// the caller's current folder. It reports false when no such folder exists.
+func FindDataDir() (string, bool) {
+	exePath, _ := os.Executable()
+	exeDir := filepath.Dir(exePath)
+	abs := func(p string) string {
+		if filepath.IsAbs(p) {
+			return filepath.Clean(p)
+		}
+		return filepath.Join(exeDir, p)
+	}
+	for _, key := range []string{"ORBIT_DATA_DIR", "REMOTE_PC_DATA_DIR"} {
+		if envDir := os.Getenv(key); envDir != "" {
+			dir := abs(envDir)
+			if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+				return dir, true
+			}
+			return "", false
+		}
+	}
+	home, _ := os.UserHomeDir()
+	candidates := dataDirCandidates(exeDir, home)
+	for i, c := range candidates {
+		candidates[i] = abs(c)
+	}
+	return firstExistingDataDir(candidates)
+}
+
+// dataDirCandidates lists, in search order, the folders that may hold Orbit's data. The bare
+// "data" entry is relative to the current folder, which the daemon sets to exeDir before loading.
+func dataDirCandidates(exeDir, home string) []string {
+	base := filepath.Base(exeDir)
 	var candidates []string
 
 	// If binary is in server/ or bin/, check parent data dir FIRST
@@ -67,23 +119,28 @@ func GetDataDir() string {
 			filepath.Join(localApp, "RemotePC", "data"),
 		)
 	}
+	return candidates
+}
 
-	// Helper to check if a directory contains real project data
-	hasData := func(dir string) bool {
-		indicators := []string{"calendar_notes", "server.config.json", "bubbles_metadata.json", "sessions_state.json"}
-		for _, ind := range indicators {
-			if _, err := os.Stat(filepath.Join(dir, ind)); err == nil {
-				return true
-			}
+// hasDataFiles reports whether dir contains real Orbit data.
+func hasDataFiles(dir string) bool {
+	indicators := []string{"calendar_notes", "server.config.json", "bubbles_metadata.json", "sessions_state.json"}
+	for _, ind := range indicators {
+		if _, err := os.Stat(filepath.Join(dir, ind)); err == nil {
+			return true
 		}
-		return false
 	}
+	return false
+}
 
+// firstExistingDataDir returns the first candidate that holds Orbit data files or, when none does,
+// the first that exists.
+func firstExistingDataDir(candidates []string) (string, bool) {
 	// 1. First pass: Return first candidate that actually contains existing data files
 	for _, c := range candidates {
 		if fi, err := os.Stat(c); err == nil && fi.IsDir() {
-			if hasData(c) {
-				return filepath.Clean(c)
+			if hasDataFiles(c) {
+				return filepath.Clean(c), true
 			}
 		}
 	}
@@ -91,22 +148,10 @@ func GetDataDir() string {
 	// 2. Second pass: If none has data, return first candidate directory that already exists
 	for _, c := range candidates {
 		if fi, err := os.Stat(c); err == nil && fi.IsDir() {
-			return filepath.Clean(c)
+			return filepath.Clean(c), true
 		}
 	}
-
-	// 3. Fallback: choose the best location to initialize data
-	var targetDir string
-	if strings.EqualFold(base, "server") || strings.EqualFold(base, "bin") {
-		targetDir = filepath.Join(exeDir, "..", "data")
-	} else {
-		targetDir = filepath.Join(exeDir, "data")
-	}
-	_ = os.MkdirAll(targetDir, 0755)
-	if !hasData(targetDir) {
-		migrateExistingData(targetDir, hasData)
-	}
-	return filepath.Clean(targetDir)
+	return "", false
 }
 
 func migrateExistingData(targetDir string, hasData func(string) bool) {
@@ -192,12 +237,18 @@ func copyDir(src, dst string) error {
 	})
 }
 
-// ReadClientConfig returns the port and auth token of the daemon whose data folder is dataDir,
-// without LoadConfig's side effects: it parses no flags, generates no token and writes nothing.
-// Short-lived clients such as `orbit hook` use it to reach the running daemon. ORBIT_PORT and
-// ORBIT_TOKEN override the file, as they do for the daemon.
+// ReadClientConfig returns the port and auth token saved in the server.config.json of the daemon
+// whose data folder is dataDir, without LoadConfig's side effects: it parses no flags, generates
+// no token and writes nothing. Short-lived clients such as `orbit hook` use it to reach the running
+// daemon. LoadConfig saves the values the daemon actually uses (a -port or -token flag, else
+// ORBIT_PORT or ORBIT_TOKEN, else the file), so the file alone is the truth and the caller's
+// environment is not applied again. With no file, or an empty dataDir, it returns the default port
+// and no token.
 func ReadClientConfig(dataDir string) (port, token string) {
 	port = "8080"
+	if strings.TrimSpace(dataDir) == "" {
+		return port, ""
+	}
 	if data, err := os.ReadFile(filepath.Join(dataDir, "server.config.json")); err == nil {
 		var parsed struct {
 			Port      string `json:"port"`
@@ -209,12 +260,6 @@ func ReadClientConfig(dataDir string) (port, token string) {
 			}
 			token = parsed.AuthToken
 		}
-	}
-	if v := os.Getenv("ORBIT_PORT"); v != "" {
-		port = v
-	}
-	if v := os.Getenv("ORBIT_TOKEN"); v != "" {
-		token = v
 	}
 	return port, token
 }

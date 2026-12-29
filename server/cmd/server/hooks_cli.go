@@ -15,7 +15,8 @@ import (
 // hookCLI handles `orbit hook <agent> [--data-dir DIR]`, which an agent CLI runs on each hook
 // event. It always prints the pass-through response and returns normally (exit 0): a broken hook
 // must never block or slow down the agent. --data-dir picks the daemon to report to (its port and
-// token); by default it is the data folder this binary uses.
+// token); by default it is the data folder this binary's daemon uses, found without creating or
+// migrating anything (config.FindDataDir), since the hook runs on every tool call.
 func hookCLI(args []string) {
 	agent := ""
 	if len(args) > 0 {
@@ -28,7 +29,7 @@ func hookCLI(args []string) {
 
 	dir := *dataDir
 	if dir == "" {
-		dir = config.GetDataDir()
+		dir, _ = config.FindDataDir() // not found: "" gives the default port and no token
 	}
 	port, token := config.ReadClientConfig(dir)
 	if err := agenthook.Run(agent, os.Stdin, os.Stdout, "http://127.0.0.1:"+port, token, time.Now()); err != nil {

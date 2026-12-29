@@ -3,7 +3,9 @@ package agenthook
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -144,13 +146,65 @@ func TestUninstallAgy_RemovesOnlyOrbit(t *testing.T) {
 	}
 }
 
-func TestAgyHookCommand_QuotesPathsWithSpaces(t *testing.T) {
-	got := AgyHookCommand(`C:\Users\Me\Personal Projects\orbit-dev.exe`, "--data-dir", `C:\Temp\orbit dev`)
+func TestAgyHookCommand_QuotesPathsForCmdOnWindows(t *testing.T) {
+	got := agyHookCommandFor("windows", `C:\Users\Me\Personal Projects\orbit-dev.exe`, "--data-dir", `C:\Temp\orbit dev`)
 	want := `"C:\Users\Me\Personal Projects\orbit-dev.exe" hook agy --data-dir "C:\Temp\orbit dev"`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	if got := AgyHookCommand(`/usr/local/bin/orbit`); got != `/usr/local/bin/orbit hook agy` {
+	if got := agyHookCommandFor("windows", `C:\Orbit\orbit.exe`); got != `C:\Orbit\orbit.exe hook agy` {
 		t.Fatalf("plain path must stay unquoted, got %s", got)
+	}
+}
+
+func TestAgyHookCommand_QuotesPathsForPOSIXShells(t *testing.T) {
+	cases := map[string]string{
+		`/usr/local/bin/orbit`:            `/usr/local/bin/orbit`,
+		`/home/me/My Apps/orbit`:          `'/home/me/My Apps/orbit'`,
+		`/home/O'Brien/orbit`:             `'/home/O'\''Brien/orbit'`,
+		`/opt/$HOME/orbit`:                `'/opt/$HOME/orbit'`,
+		"/opt/back`tick`/orbit":           "'/opt/back`tick`/orbit'",
+		`/Users/me/Library/Orbit v2/data`: `'/Users/me/Library/Orbit v2/data'`,
+	}
+	for in, want := range cases {
+		if got := quoteArgFor("linux", in); got != want {
+			t.Errorf("quoteArgFor(linux, %s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestAgyHookCommand_POSIXQuotingRoundTripsThroughSh checks that sh reads every quoted argument back
+// as the exact original text.
+func TestAgyHookCommand_POSIXQuotingRoundTripsThroughSh(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hook commands run through cmd.exe on Windows")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh not available")
+	}
+	for _, arg := range []string{`/home/O'Brien/My Apps/orbit`, `/opt/$UNSET_ORBIT_VAR/x`, "a`b`c", `semi;colon & amp|pipe`, `back\slash "dq"`} {
+		out, err := exec.Command(sh, "-c", "printf '%s' "+quoteArgFor("linux", arg)).Output()
+		if err != nil {
+			t.Fatalf("sh failed for %q: %v", arg, err)
+		}
+		if string(out) != arg {
+			t.Fatalf("sh read %q back as %q", arg, out)
+		}
+	}
+}
+
+func TestInstallAgy_EmptyFileCountsAsNoHooks(t *testing.T) {
+	for name, content := range map[string]string{"empty": "", "whitespace": " \n\t\n"} {
+		path := filepath.Join(t.TempDir(), "hooks.json")
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if changed, err := InstallAgy(path, testCommand); err != nil || !changed {
+			t.Fatalf("%s file: changed=%v err=%v", name, changed, err)
+		}
+		if _, ok := readJSON(t, path)[HookName]; !ok {
+			t.Fatalf("%s file: orbit entry missing", name)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -165,11 +166,16 @@ func (s *Server) bubbleIDForAgent(ev agenthook.Event) string {
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"conversations": s.agents.list()})
+	if err := json.NewEncoder(w).Encode(map[string]any{"conversations": s.agents.list()}); err != nil {
+		// The header is already sent: log the failed write instead of answering again.
+		log.Printf("[agents] no se pudo escribir la lista de agentes: %v", err)
+	}
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	if err := json.NewEncoder(w).Encode(map[string]string{"error": msg}); err != nil {
+		log.Printf("[agents] no se pudo escribir la respuesta de error %d: %v", status, err)
+	}
 }

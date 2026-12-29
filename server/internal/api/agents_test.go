@@ -14,7 +14,10 @@ import (
 
 func postHookEvent(t *testing.T, routes http.Handler, token string, ev any) *httptest.ResponseRecorder {
 	t.Helper()
-	body, _ := json.Marshal(ev)
+	body, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatalf("could not encode the test event: %v", err)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/api/agents/hook-events", bytes.NewReader(body))
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)

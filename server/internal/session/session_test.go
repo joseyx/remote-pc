@@ -506,3 +506,25 @@ func TestCleanTailLines_StripsANSIAndCarriageReturns(t *testing.T) {
 		t.Fatalf("unexpected cleaned lines: %#v", lines)
 	}
 }
+
+func TestCleanTailLines_KeepsCRLFLines(t *testing.T) {
+	// ConPTY ends lines with CRLF; that final \r is a line ending, not an overwrite.
+	for _, raw := range []string{"uno\r\ndos\r\n", "uno\ndos\n"} {
+		got := CleanTailLines([]byte(raw), 4)
+		if len(got) != 2 || got[0] != "uno" || got[1] != "dos" {
+			t.Fatalf("CleanTailLines(%q) = %#v, want [uno dos]", raw, got)
+		}
+	}
+	// An overwrite inside a CRLF line still keeps only the last rewrite.
+	if got := CleanTailLines([]byte("progreso 10%\rprogreso 100%\r\n"), 4); len(got) != 1 || got[0] != "progreso 100%" {
+		t.Fatalf("overwrite in a CRLF line: got %#v", got)
+	}
+}
+
+func TestCleanTailLines_StripsEscWithIntermediateBytes(t *testing.T) {
+	// ESC ( B (select the ASCII charset, as tput sgr0 writes) and ESC # 8 have intermediate bytes.
+	got := CleanTailLines([]byte("\x1b(B\x1b[muno\n\x1b#8dos\n\x1b7tres\x1b8\n"), 4)
+	if len(got) != 3 || got[0] != "uno" || got[1] != "dos" || got[2] != "tres" {
+		t.Fatalf("got %#v, want [uno dos tres]", got)
+	}
+}
