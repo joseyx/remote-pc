@@ -78,7 +78,9 @@ async function fetchSessions() {
         });
 
         // Compute fingerprint to avoid destroying and recreating DOM every 3.5s when unchanged
-        const snapshot = sessions.map(s => `${s.id}:${s.isRunning}:${s.role}:${s.name || ''}:${s.bubbleId || ''}`).join('|');
+        // Agent state fields count too, so a card follows its agent (agents.js); stateSince only
+        // changes with the state, so output alone never re-renders the list.
+        const snapshot = sessions.map(s => `${s.id}:${s.isRunning}:${s.role}:${s.name || ''}:${s.bubbleId || ''}:${s.agentState || ''}:${s.stateReason || ''}:${s.agentTool || ''}:${s.stateDetail || ''}:${s.stateSince || ''}`).join('|');
         allSessions = sessions;
         let namesChanged = false;
         allSessions.forEach(s => {

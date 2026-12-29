@@ -327,9 +327,10 @@ function renderBubbleCardHtml(b) {
     const pInfo = getPriorityInfo(b.priority);
     const sInfo = getTaskStatusInfo(b.taskStatus);
     const isCustom = bubbleDragEnabled();
+    const agentClass = typeof agentCardClass === 'function' ? agentCardClass(b) : '';
 
     return `
-        <div class="bubble-card ${isActive ? 'active' : ''} ${isCustom ? 'is-draggable' : ''}" 
+        <div class="bubble-card ${isActive ? 'active' : ''} ${isCustom ? 'is-draggable' : ''} ${agentClass}" 
              id="bubble-card-${b.id}"
              draggable="${isCustom ? 'true' : 'false'}"
              ondragstart="onBubbleDragStart(event, '${b.id}')"
@@ -356,6 +357,7 @@ function renderBubbleCardHtml(b) {
                     </span>
                 </div>
             </div>
+            ${typeof agentStatusLineHtml === 'function' ? agentStatusLineHtml(b) : ''}
             <div class="bubble-card-meta">
                 <span class="bubble-card-badges">
                     <span class="badge-port">:${b.port || (b.workspace === 'aditum' ? '8080' : '8000')}</span>

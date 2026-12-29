@@ -435,7 +435,14 @@ async function updateBubbleSessionsUI() {
     } else {
         // Don't tear down a socket that is still CONNECTING: that rebuilt xterm and replayed history twice.
         if (currentConnectedSessionId !== activeBubbleSession.id || !termObj || !isTermWsAlive(termWs)) {
-            connectToSession(activeBubbleSession.id);
+            if (activeTab !== 'terminal' && currentConnectedSessionId === activeBubbleSession.id) {
+                // A list refresh (an agent changing state does it every few seconds) must not pull the
+                // user out of Git/Preview to revive a dropped socket: the backoff reconnect waits for
+                // the terminal tab, and showing that tab reconnects.
+                scheduleTerminalReconnect(activeBubbleSession.id);
+            } else {
+                connectToSession(activeBubbleSession.id);
+            }
         }
     }
 
@@ -466,7 +473,7 @@ async function updateBubbleSessionsUI() {
                 ${isSel ? '<span class="term-active-pill" title="Terminal activa">●</span>' : ''}
                 <span>${roleIcon}</span>
                 <span class="term-subtab-title">${escapeHtml(displayName)}</span>
-                <span style="font-size: 10px; color: ${s.isRunning ? 'var(--green)' : 'var(--red)'};">●</span>
+                ${(typeof agentStateDotHtml === 'function' && agentStateDotHtml(s)) || `<span style="font-size: 10px; color: ${s.isRunning ? 'var(--green)' : 'var(--red)'};">●</span>`}
                 <span class="term-subtab-rename-btn" onclick="event.stopPropagation(); promptRenameSession('${s.id}')" title="Renombrar terminal">✏️</span>
                 <span class="term-subtab-close" onclick="closeTerminalSession(event, '${s.id}', '${escapeHtml(displayName)}')" title="Cerrar terminal">✕</span>
             </button>

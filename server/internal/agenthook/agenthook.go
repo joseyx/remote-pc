@@ -39,6 +39,7 @@ type Event struct {
 	Agent              string    `json:"agent"`
 	Event              string    `json:"event"`
 	ConversationID     string    `json:"conversationId"`
+	SessionID          string    `json:"sessionId,omitempty"` // the Orbit terminal the CLI runs in, if any
 	RootConversationID string    `json:"rootConversationId,omitempty"`
 	Cwd                string    `json:"cwd,omitempty"`
 	WorkspacePaths     []string  `json:"workspacePaths,omitempty"`
@@ -116,6 +117,21 @@ func rawText(raw json.RawMessage) string {
 	return text
 }
 
+// cleanSessionID keeps an Orbit terminal ID (a UUID) as it is and drops anything else, so a stray
+// environment value never reaches the daemon.
+func cleanSessionID(id string) string {
+	id = strings.TrimSpace(id)
+	if len(id) > 64 {
+		return ""
+	}
+	for _, r := range id {
+		if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return ""
+		}
+	}
+	return id
+}
+
 // Response is what the hook prints to stdout so the CLI carries on as if no hook ran. An empty
 // object is a pass-through for PreToolUse (the normal permission prompt still appears), PostToolUse
 // and SessionStart. Stop documents its decision as required, and any value except "continue" lets
@@ -155,9 +171,10 @@ func Send(ctx context.Context, client *http.Client, baseURL, token string, ev Ev
 }
 
 // Run handles one hook call: it reads the payload from stdin, sends the event to the daemon and
-// always writes the pass-through response to stdout. The returned error is only worth logging; the
-// caller must still exit 0.
-func Run(agent string, stdin io.Reader, stdout io.Writer, baseURL, token string, now time.Time) error {
+// always writes the pass-through response to stdout. sessionID names the Orbit terminal the CLI
+// runs in ("" outside Orbit), so the daemon can tie the event to that terminal. The returned error
+// is only worth logging; the caller must still exit 0.
+func Run(agent, sessionID string, stdin io.Reader, stdout io.Writer, baseURL, token string, now time.Time) error {
 	raw, readErr := io.ReadAll(io.LimitReader(stdin, maxPayload))
 	// Drain anything past the limit so the CLI never blocks writing a payload Orbit stopped reading.
 	_, _ = io.Copy(io.Discard, stdin)
@@ -178,6 +195,7 @@ func Run(agent string, stdin io.Reader, stdout io.Writer, baseURL, token string,
 	if err != nil {
 		return err
 	}
+	ev.SessionID = cleanSessionID(sessionID)
 	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
 	return Send(ctx, &http.Client{Timeout: sendTimeout}, baseURL, token, ev)

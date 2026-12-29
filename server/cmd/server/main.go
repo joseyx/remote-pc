@@ -202,6 +202,12 @@ func main() {
 			}
 		}
 	}
+	// The daemon hosts many terminals, so no terminal ID is its own. One inherited from the Orbit
+	// terminal it was started in would reach terminals opened through the in-process PTY fallback,
+	// which inherit this environment, and their hooks would report a terminal this daemon does not
+	// know. Without it they report none and are matched by bubble. Each pty-host sets its own.
+	_ = os.Unsetenv(pty.SessionIDEnv)
+
 	manager := session.NewManager(cfg.MaxHistoryKB, sessionsFile)
 	if err := manager.RestoreSessions(); err != nil {
 		log.Printf("Warning: failed to restore previous sessions: %v", err)
@@ -512,6 +518,12 @@ func ptyHostCLI() {
 	if *socketPath == "" {
 		fmt.Fprintln(os.Stderr, "Missing required flag: --socket")
 		os.Exit(1)
+	}
+
+	// This process hosts a single terminal, so its environment can name it: the shell and every
+	// program started in it inherit the ID, and agent CLI hooks (`orbit hook`) report it back.
+	if *sessionID != "" {
+		_ = os.Setenv(pty.SessionIDEnv, *sessionID)
 	}
 
 	if err := pty.RunWorker(*sessionID, *socketPath, *cmdStr, *cwd, uint16(*cols), uint16(*rows)); err != nil {
