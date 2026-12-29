@@ -39,9 +39,11 @@ type AgentConversation struct {
 	PromptAt  time.Time `json:"promptAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// openCalls holds the IDs of the tool calls started and not yet finished in the current turn.
-	// Only apply touches it, under agentStore.mu; copies of the struct never read it.
-	openCalls map[string]bool
+	// openCalls holds the IDs of the tool calls started and not yet finished in the current turn,
+	// and callsUntracked whether one of them could not be recorded (no ID, or past maxOpenCalls).
+	// Only apply touches them, under agentStore.mu; copies of the struct never read them.
+	openCalls      map[string]bool
+	callsUntracked bool
 }
 
 // maxOpenCalls bounds openCalls, in case a CLI never reports the end of some calls (Claude Code
@@ -101,7 +103,7 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		}
 	case "PreInvocation", "UserPromptSubmit":
 		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
-		c.openCalls = nil // a new turn (or agy model call) starts with no call running
+		c.openCalls, c.callsUntracked = nil, false // a new turn (or agy model call) starts with no call running
 	case "PreToolUse":
 		c.HookState, c.PendingTool = agentstate.HookToolPending, ev.Tool
 		c.openCall(ev.ToolCallID)
@@ -121,9 +123,9 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	case "PostToolUse", "PostToolUseFailure":
 		delete(c.openCalls, ev.ToolCallID)
 		// Tools run in parallel, and a prompt does not say which call it is for (Claude Code's
-		// PermissionRequest has no call ID): it stays open while any call does, or when the call
-		// that finished cannot be told apart.
-		if prev != agentstate.HookPrompt || (ev.ToolCallID != "" && len(c.openCalls) == 0) {
+		// PermissionRequest has no call ID): it stays open while any call does, while a call may be
+		// running that was not recorded, and when the call that finished cannot be told apart.
+		if prev != agentstate.HookPrompt || (ev.ToolCallID != "" && len(c.openCalls) == 0 && !c.callsUntracked) {
 			c.HookState, c.PendingTool = agentstate.HookRunning, ""
 		}
 		c.LastError = ev.Error
@@ -141,7 +143,7 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		c.PromptAt = time.Time{}
 	}
 	if c.HookState == agentstate.HookTurnEnded {
-		c.openCalls = nil // a turn that ended has no call left running
+		c.openCalls, c.callsUntracked = nil, false // a turn that ended has no call left running
 	}
 	// A turn starts with the first event after the previous one ended (agy sends PreInvocation
 	// before every model call of a turn, not only the first).
@@ -151,17 +153,17 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	return *c
 }
 
-// openCall records a started tool call by its ID, if the CLI gave one.
+// openCall records a started tool call by its ID. A call without an ID, or past maxOpenCalls,
+// cannot be followed to its end, which callsUntracked notes for the rest of the turn.
 func (c *AgentConversation) openCall(id string) {
-	if id == "" {
+	if id == "" || (len(c.openCalls) >= maxOpenCalls && !c.openCalls[id]) {
+		c.callsUntracked = true
 		return
 	}
 	if c.openCalls == nil {
 		c.openCalls = make(map[string]bool)
 	}
-	if len(c.openCalls) < maxOpenCalls {
-		c.openCalls[id] = true
-	}
+	c.openCalls[id] = true
 }
 
 // evictLocked drops the conversations updated longest ago once the store is over its limit, never

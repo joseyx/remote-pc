@@ -241,6 +241,56 @@ func TestAgentStore_KeepsAPromptWhileAParallelCallRuns(t *testing.T) {
 	}
 }
 
+// A call Orbit could not record (no ID, or past maxOpenCalls) may be the one waiting on the prompt,
+// so the prompt stays open until the turn moves on.
+func TestAgentStore_KeepsAPromptWhileACallIsUntracked(t *testing.T) {
+	for name, starts := range map[string]func(send func(agenthook.Event) AgentConversation){
+		"a call that started without an ID": func(send func(agenthook.Event) AgentConversation) {
+			send(agenthook.Event{Event: "PreToolUse", Tool: "Bash"})
+			send(agenthook.Event{Event: "PreToolUse", Tool: "Bash", ToolCallID: "toolu_last"})
+		},
+		"a call past the limit": func(send func(agenthook.Event) AgentConversation) {
+			for n := 0; n < maxOpenCalls; n++ {
+				send(agenthook.Event{Event: "PreToolUse", Tool: "Read", ToolCallID: fmt.Sprintf("toolu_%d", n)})
+			}
+			send(agenthook.Event{Event: "PreToolUse", Tool: "Bash", ToolCallID: "toolu_over"})
+			for n := 1; n < maxOpenCalls; n++ {
+				send(agenthook.Event{Event: "PostToolUse", Tool: "Read", ToolCallID: fmt.Sprintf("toolu_%d", n)})
+			}
+			// toolu_0 is still open; it is the last recorded call to finish below.
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newAgentStore(10)
+			t0 := time.Now().Add(-time.Hour)
+			i := 0
+			send := func(ev agenthook.Event) AgentConversation {
+				ev.Agent, ev.ConversationID, ev.At = agenthook.AgentClaude, "abc123", t0.Add(time.Duration(i)*time.Second)
+				i++
+				return st.apply(ev, "")
+			}
+			send(agenthook.Event{Event: "UserPromptSubmit"})
+			starts(send)
+			send(agenthook.Event{Event: "PermissionRequest", Tool: "Bash"})
+			last := "toolu_last"
+			if name == "a call past the limit" {
+				last = "toolu_0"
+			}
+			if c := send(agenthook.Event{Event: "PostToolUse", Tool: "Bash", ToolCallID: last}); c.HookState != agentstate.HookPrompt {
+				t.Fatalf("the last recorded call finishing must not answer the prompt: %+v", c)
+			}
+			// The next turn starts with every call tracked again.
+			send(agenthook.Event{Event: "Stop"})
+			send(agenthook.Event{Event: "UserPromptSubmit"})
+			send(agenthook.Event{Event: "PreToolUse", Tool: "Bash", ToolCallID: "toolu_next"})
+			send(agenthook.Event{Event: "PermissionRequest", Tool: "Bash"})
+			if c := send(agenthook.Event{Event: "PostToolUse", Tool: "Bash", ToolCallID: "toolu_next"}); c.HookState != agentstate.HookRunning {
+				t.Fatalf("a new turn must track its calls again: %+v", c)
+			}
+		})
+	}
+}
+
 func TestAgentStore_EvictsOldestConversations(t *testing.T) {
 	st := newAgentStore(3)
 	base := time.Now()
