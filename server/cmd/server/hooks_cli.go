@@ -10,6 +10,7 @@ import (
 
 	"orbit/internal/agenthook"
 	"orbit/internal/config"
+	"orbit/internal/pty"
 )
 
 // hookCLI handles `orbit hook <agent> [--data-dir DIR]`, which an agent CLI runs on each hook
@@ -32,7 +33,8 @@ func hookCLI(args []string) {
 		dir, _ = config.FindDataDir() // not found: "" gives the default port and no token
 	}
 	port, token := config.ReadClientConfig(dir)
-	if err := agenthook.Run(agent, os.Stdin, os.Stdout, "http://127.0.0.1:"+port, token, time.Now()); err != nil {
+	sessionID := os.Getenv(pty.SessionIDEnv) // set when the agent runs in an Orbit terminal
+	if err := agenthook.Run(agent, sessionID, os.Stdin, os.Stdout, "http://127.0.0.1:"+port, token, time.Now()); err != nil {
 		fmt.Fprintf(os.Stderr, "orbit hook: %v\n", err)
 	}
 }

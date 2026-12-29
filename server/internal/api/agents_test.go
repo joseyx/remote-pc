@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"orbit/internal/agenthook"
+	"orbit/internal/agentstate"
 )
 
 func postHookEvent(t *testing.T, routes http.Handler, token string, ev any) *httptest.ResponseRecorder {
@@ -88,36 +89,44 @@ func TestAgentHookEvents_FollowATurn(t *testing.T) {
 	}
 
 	send(0, agenthook.Event{Event: "SessionStart", Cwd: `C:\work\brif`})
-	if c := state(); c.HookState != hookStateRunning || c.Cwd != `C:\work\brif` {
+	if c := state(); c.HookState != agentstate.HookRunning || c.Cwd != `C:\work\brif` {
 		t.Fatalf("after SessionStart: %+v", c)
 	}
 	send(1, agenthook.Event{Event: "PreToolUse", Tool: "run_command"})
-	if c := state(); c.HookState != hookStateToolPending || c.PendingTool != "run_command" {
+	if c := state(); c.HookState != agentstate.HookToolPending || c.PendingTool != "run_command" {
 		t.Fatalf("after PreToolUse: %+v", c)
 	}
 	send(2, agenthook.Event{Event: "PostToolUse", Tool: "run_command"})
-	if c := state(); c.HookState != hookStateRunning || c.PendingTool != "" {
+	if c := state(); c.HookState != agentstate.HookRunning || c.PendingTool != "" {
 		t.Fatalf("after PostToolUse: %+v", c)
 	}
 	idle := true
 	send(3, agenthook.Event{Event: "Stop", TerminationReason: "NO_TOOL_CALL", FullyIdle: &idle})
 	c := state()
-	if c.HookState != hookStateTurnEnded || c.TerminationReason != "NO_TOOL_CALL" || c.FullyIdle == nil || !*c.FullyIdle {
+	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "NO_TOOL_CALL" || c.FullyIdle == nil || !*c.FullyIdle {
 		t.Fatalf("after Stop: %+v", c)
 	}
 	if c.Cwd != `C:\work\brif` || !c.StartedAt.Equal(t0) {
 		t.Fatalf("cwd and start time must be kept: %+v", c)
 	}
+	if !c.TurnStartedAt.Equal(t0) {
+		t.Fatalf("the turn started with SessionStart; tool events must not move it: %+v", c)
+	}
 
 	// A late, older event must not roll the state back.
 	send(-1, agenthook.Event{Event: "PreToolUse", Tool: "late"})
-	if c := state(); c.HookState != hookStateTurnEnded {
+	if c := state(); c.HookState != agentstate.HookTurnEnded {
 		t.Fatalf("an older event changed the state: %+v", c)
 	}
 	// The next turn starts with PreInvocation.
-	send(4, agenthook.Event{Event: "PreInvocation"})
-	if c := state(); c.HookState != hookStateRunning || c.TerminationReason != "" {
+	send(4, agenthook.Event{Event: "PreInvocation", SessionID: "sess-1"})
+	if c := state(); c.HookState != agentstate.HookRunning || c.TerminationReason != "" {
 		t.Fatalf("after PreInvocation: %+v", c)
+	}
+	// It starts a new turn, and later model calls of the same turn do not.
+	send(5, agenthook.Event{Event: "PreInvocation"})
+	if c := state(); !c.TurnStartedAt.Equal(t0.Add(4*time.Second)) || c.SessionID != "sess-1" {
+		t.Fatalf("want the turn started at the first PreInvocation and the terminal kept: %+v", c)
 	}
 }
 

@@ -10,15 +10,7 @@ import (
 	"time"
 
 	"orbit/internal/agenthook"
-)
-
-// Hook states of an agent conversation, as its CLI's hooks report them. They are one of the
-// signals behind the agent states of Orbit 2.0 (see docs/orbit-2.0/README.md): terminal output and
-// the agent's own reports are combined with them elsewhere.
-const (
-	hookStateRunning     = "running"      // a turn is in progress
-	hookStateToolPending = "tool_pending" // a tool call started and has not finished: running, or waiting on a permission prompt
-	hookStateTurnEnded   = "turn_ended"   // the execution loop stopped; the agent waits for the user
+	"orbit/internal/agentstate"
 )
 
 const (
@@ -30,6 +22,7 @@ const (
 type AgentConversation struct {
 	Agent             string    `json:"agent"`
 	ConversationID    string    `json:"conversationId"`
+	SessionID         string    `json:"sessionId,omitempty"` // the Orbit terminal the CLI runs in, when its hook knows it
 	BubbleID          string    `json:"bubbleId,omitempty"`
 	Cwd               string    `json:"cwd,omitempty"`
 	TranscriptPath    string    `json:"transcriptPath,omitempty"`
@@ -40,6 +33,7 @@ type AgentConversation struct {
 	FullyIdle         *bool     `json:"fullyIdle,omitempty"`
 	LastError         string    `json:"lastError,omitempty"`
 	StartedAt         time.Time `json:"startedAt"`
+	TurnStartedAt     time.Time `json:"turnStartedAt"`
 	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
@@ -69,6 +63,9 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	} else if ev.At.Before(c.UpdatedAt) {
 		return *c
 	}
+	if ev.SessionID != "" {
+		c.SessionID = ev.SessionID
+	}
 	if bubbleID != "" {
 		c.BubbleID = bubbleID
 	}
@@ -80,19 +77,25 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	}
 	c.LastEvent = ev.Event
 	c.UpdatedAt = ev.At
+	prev := c.HookState
 	switch ev.Event {
 	case "SessionStart", "PreInvocation", "UserPromptSubmit":
-		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = hookStateRunning, "", "", nil
+		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
 	case "PreToolUse":
-		c.HookState, c.PendingTool = hookStateToolPending, ev.Tool
+		c.HookState, c.PendingTool = agentstate.HookToolPending, ev.Tool
 	case "PostToolUse":
-		c.HookState, c.PendingTool, c.LastError = hookStateRunning, "", ev.Error
+		c.HookState, c.PendingTool, c.LastError = agentstate.HookRunning, "", ev.Error
 	case "Stop":
-		c.HookState, c.PendingTool = hookStateTurnEnded, ""
+		c.HookState, c.PendingTool = agentstate.HookTurnEnded, ""
 		c.TerminationReason, c.FullyIdle, c.LastError = ev.TerminationReason, ev.FullyIdle, ev.Error
 	}
 	if c.HookState == "" {
-		c.HookState = hookStateRunning
+		c.HookState = agentstate.HookRunning
+	}
+	// A turn starts with the first event after the previous one ended (agy sends PreInvocation
+	// before every model call of a turn, not only the first).
+	if c.HookState != agentstate.HookTurnEnded && (prev == "" || prev == agentstate.HookTurnEnded) {
+		c.TurnStartedAt = ev.At
 	}
 	return *c
 }
@@ -149,6 +152,8 @@ func (s *Server) handleAgentHookEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	s.agents.apply(ev, s.bubbleIDForAgent(ev))
 	s.events.publish(eventKindAgents)
+	// The terminals carry the computed state, so pages that list them refresh too.
+	s.events.publish(eventKindSessions)
 	w.WriteHeader(http.StatusNoContent)
 }
 

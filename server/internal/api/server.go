@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"orbit/internal/agentstate"
 	"orbit/internal/bubble"
 	"orbit/internal/calendar"
 	"orbit/internal/clickup"
@@ -68,7 +69,9 @@ type Server struct {
 
 	notesMgr *notes.Manager
 
-	agents *agentStore
+	agents       *agentStore
+	agentTracker *agentstate.Tracker
+	agentWatcher *agentStateWatcher
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -110,6 +113,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		githubPoller:  githubPoller,
 		notesMgr:      notesMgr,
 		agents:        newAgentStore(maxAgentConversations),
+		agentTracker:  agentstate.NewTracker(),
 	}
 }
 
@@ -838,7 +842,7 @@ func (s *Server) handleListDirectories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
-	sessions := s.manager.ListSessions()
+	sessions := s.listSessionsWithAgentStates()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(sessions)
 }

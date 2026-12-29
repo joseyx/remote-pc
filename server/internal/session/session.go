@@ -45,6 +45,15 @@ type SessionInfo struct {
 	Role          string     `json:"role,omitempty"` // "claude", "agy", "server", "shell"
 	LastOutputAt  *time.Time `json:"lastOutputAt,omitempty"`
 	ActivityState string     `json:"activityState"` // "working", "idle", "exited"
+
+	// Agent state (Orbit 2.0), filled in by the API for agent terminals only: one of the
+	// agentstate states, since when, the signal that decided it, the tool in use and the error a
+	// turn ended with.
+	AgentState  string     `json:"agentState,omitempty"`
+	StateSince  *time.Time `json:"stateSince,omitempty"`
+	StateReason string     `json:"stateReason,omitempty"`
+	AgentTool   string     `json:"agentTool,omitempty"`
+	StateDetail string     `json:"stateDetail,omitempty"`
 }
 
 type StoredSession struct {

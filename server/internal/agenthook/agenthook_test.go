@@ -112,7 +112,7 @@ func TestRun_SendsEventWithTokenAndAnswers(t *testing.T) {
 	defer ts.Close()
 
 	var stdout bytes.Buffer
-	if err := Run(AgentAgy, strings.NewReader(agyPreToolUse), &stdout, ts.URL, "secret", testNow); err != nil {
+	if err := Run(AgentAgy, "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f", strings.NewReader(agyPreToolUse), &stdout, ts.URL, "secret", testNow); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if stdout.String() != `{}` {
@@ -120,6 +120,24 @@ func TestRun_SendsEventWithTokenAndAnswers(t *testing.T) {
 	}
 	if auth != "Bearer secret" || got.Event != "PreToolUse" || got.Tool != "run_command" {
 		t.Fatalf("daemon got auth=%q event=%+v", auth, got)
+	}
+	if got.SessionID != "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f" {
+		t.Fatalf("the event must name the terminal, got %q", got.SessionID)
+	}
+}
+
+func TestCleanSessionID(t *testing.T) {
+	for in, want := range map[string]string{
+		"3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f":   "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f",
+		" 3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f ": "3f2c9a1e-0b4d-4e8a-9c6f-1a2b3c4d5e6f",
+		"":                                       "",
+		"../../etc":                              "",
+		"a b":                                    "",
+		strings.Repeat("a", 65):                  "",
+	} {
+		if got := cleanSessionID(in); got != want {
+			t.Errorf("cleanSessionID(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -133,7 +151,7 @@ func TestRun_AnswersEvenWhenDaemonIsDown(t *testing.T) {
 
 	var stdout bytes.Buffer
 	start := time.Now()
-	err = Run(AgentAgy, strings.NewReader(agyStop), &stdout, "http://"+addr, "", testNow)
+	err = Run(AgentAgy, "", strings.NewReader(agyStop), &stdout, "http://"+addr, "", testNow)
 	if err == nil {
 		t.Fatal("expected a connection error")
 	}
@@ -147,11 +165,11 @@ func TestRun_AnswersEvenWhenDaemonIsDown(t *testing.T) {
 
 func TestRun_UnknownAgentAndBadPayloadStillAnswer(t *testing.T) {
 	var stdout bytes.Buffer
-	if err := Run("unknown", strings.NewReader(agyStop), &stdout, "http://127.0.0.1:1", "", testNow); err == nil || stdout.String() != `{}` {
+	if err := Run("unknown", "", strings.NewReader(agyStop), &stdout, "http://127.0.0.1:1", "", testNow); err == nil || stdout.String() != `{}` {
 		t.Fatalf("unknown agent: err=%v stdout=%q", err, stdout.String())
 	}
 	stdout.Reset()
-	if err := Run(AgentAgy, strings.NewReader("garbage"), &stdout, "http://127.0.0.1:1", "", testNow); err == nil || stdout.String() != `{}` {
+	if err := Run(AgentAgy, "", strings.NewReader("garbage"), &stdout, "http://127.0.0.1:1", "", testNow); err == nil || stdout.String() != `{}` {
 		t.Fatalf("bad payload: err=%v stdout=%q", err, stdout.String())
 	}
 }
@@ -160,7 +178,7 @@ func TestRun_DrainsOversizedPayload(t *testing.T) {
 	big := io.MultiReader(strings.NewReader(`{"hookEventName":"PostToolUse","result":"`), strings.NewReader(strings.Repeat("x", maxPayload+1024)))
 	counting := &countingReader{r: big}
 	var stdout bytes.Buffer
-	_ = Run(AgentAgy, counting, &stdout, "http://127.0.0.1:1", "", testNow)
+	_ = Run(AgentAgy, "", counting, &stdout, "http://127.0.0.1:1", "", testNow)
 	if counting.n < maxPayload+1024 {
 		t.Fatalf("stdin must be read to the end, read %d bytes", counting.n)
 	}

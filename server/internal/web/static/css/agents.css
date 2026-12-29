@@ -1,0 +1,100 @@
+/* Agent states (Orbit 2.0): the status line of a bubble card and the state dot of a terminal tab
+   (js/agents.js). One colour per state, used for the dot, the label and the card's edge. */
+
+.agent-status-line {
+    --agent-color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--text-muted);
+    padding: 3px 6px;
+    border-radius: var(--radius-sm);
+    background-color: rgba(255, 255, 255, 0.03);
+    border-left: 2px solid var(--agent-color);
+}
+
+.agent-state-label {
+    color: var(--agent-color);
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.agent-state-detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+    font-family: monospace;
+    font-size: 10.5px;
+}
+
+.agent-state-since {
+    margin-left: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-family: monospace;
+    font-size: 10px;
+}
+
+.agent-state-more {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    background-color: rgba(148, 163, 184, 0.15);
+}
+
+.agent-state-dot {
+    --agent-color: var(--text-dim);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+    background-color: var(--agent-color);
+}
+
+/* State colours. */
+.agent-status-line.working, .agent-state-dot.working { --agent-color: var(--accent); }
+.agent-status-line.needs-you, .agent-state-dot.needs-you { --agent-color: var(--amber); }
+.agent-status-line.waiting, .agent-state-dot.waiting { --agent-color: var(--purple); }
+.agent-status-line.stuck, .agent-state-dot.stuck { --agent-color: var(--red); }
+.agent-status-line.done, .agent-state-dot.done { --agent-color: var(--green); }
+.agent-status-line.offline, .agent-state-dot.offline { --agent-color: var(--text-dim); }
+
+.agent-state-dot.working {
+    box-shadow: 0 0 0 0 var(--accent-glow);
+    animation: agent-pulse 1.6s ease-out infinite;
+}
+
+.agent-state-dot.needs-you {
+    box-shadow: 0 0 6px var(--amber);
+}
+
+@keyframes agent-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.6); }
+    70% { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-state-dot.working { animation: none; }
+}
+
+/* A card whose agent needs you stands out from the rest of the list. */
+.bubble-card.agent-attention.agent-needs-you { border-color: rgba(245, 158, 11, 0.55); }
+.bubble-card.agent-attention.agent-stuck { border-color: rgba(244, 63, 94, 0.55); }
+
+/* Terminal tabs: the state dot sits where the running dot was. */
+.term-subtab-btn .agent-state-dot {
+    width: 6px;
+    height: 6px;
+}

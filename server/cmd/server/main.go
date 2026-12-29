@@ -514,6 +514,12 @@ func ptyHostCLI() {
 		os.Exit(1)
 	}
 
+	// This process hosts a single terminal, so its environment can name it: the shell and every
+	// program started in it inherit the ID, and agent CLI hooks (`orbit hook`) report it back.
+	if *sessionID != "" {
+		_ = os.Setenv(pty.SessionIDEnv, *sessionID)
+	}
+
 	if err := pty.RunWorker(*sessionID, *socketPath, *cmdStr, *cwd, uint16(*cols), uint16(*rows)); err != nil {
 		fmt.Fprintf(os.Stderr, "PTY Worker error: %v\n", err)
 		os.Exit(1)
