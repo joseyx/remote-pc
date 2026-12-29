@@ -363,15 +363,15 @@ func checkAntigravityAt(home string, installed bool) CheckItem {
 			item.Status = StatusWarning
 			item.Message = "La entrada 'orbit' de mcp_config.json no ejecuta el servidor MCP de Orbit"
 			item.Remediation = "Ejecuta 'orbit setup-mcp' para corregirla"
+		case !agenthook.IsOrbitExe(entry.Command):
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json corre un programa que no es Orbit"
+			item.Remediation = "Ejecuta 'orbit setup-mcp' para apuntarla a este Orbit"
+		case !commandExists(entry.Command):
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json apunta a un ejecutable que no existe"
+			item.Remediation = "Ejecuta 'orbit setup-mcp' para apuntarla a este Orbit"
 		default:
-			if filepath.IsAbs(entry.Command) {
-				if _, err := os.Stat(entry.Command); err != nil {
-					item.Status = StatusWarning
-					item.Message = "La entrada 'orbit' de mcp_config.json apunta a un ejecutable que no existe"
-					item.Remediation = "Ejecuta 'orbit setup-mcp' para apuntarla a este Orbit"
-					return item
-				}
-			}
 			item.Status = StatusOK
 			item.Message = "Servidor Orbit MCP registrado en Antigravity CLI"
 		}
@@ -381,6 +381,17 @@ func checkAntigravityAt(home string, installed bool) CheckItem {
 	item.Message = "Antigravity CLI instalado pero sin Orbit MCP vinculado"
 	item.Remediation = "Ejecuta 'orbit setup-mcp' para que agy pueda usar las herramientas de Orbit, como report_status"
 	return item
+}
+
+// commandExists reports whether an MCP server's command can be started: a path must name a file
+// that exists, and a bare name must be found on PATH, as the client that starts it would.
+func commandExists(command string) bool {
+	if filepath.IsAbs(command) || strings.ContainsAny(command, `/\`) {
+		_, err := os.Stat(command)
+		return err == nil
+	}
+	_, err := exec.LookPath(command)
+	return err == nil
 }
 
 func checkObsidian() CheckItem {

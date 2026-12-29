@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -83,14 +84,21 @@ func TestCheckAntigravity(t *testing.T) {
 
 	// An entry under Orbit's name that can't run Orbit's MCP server is not a registration.
 	missing := filepath.Join(t.TempDir(), "orbit.exe")
+	helper := filepath.Join(t.TempDir(), "helper.exe")
+	if err := os.WriteFile(helper, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, entry := range map[string]string{
-		"null":             `null`,
-		"a string":         `"orbit.exe mcp"`,
-		"an empty object":  `{}`,
-		"no args":          `{"command": "orbit.exe"}`,
-		"another command":  `{"command": "orbit.exe", "args": ["serve"]}`,
-		"args not strings": `{"command": "orbit.exe", "args": [1]}`,
-		"a missing exe":    `{"command": ` + quoteJSON(t, missing) + `, "args": ["mcp"]}`,
+		"null":               `null`,
+		"a string":           `"orbit.exe mcp"`,
+		"an empty object":    `{}`,
+		"no args":            `{"command": "orbit.exe"}`,
+		"another command":    `{"command": "orbit.exe", "args": ["serve"]}`,
+		"args not strings":   `{"command": "orbit.exe", "args": [1]}`,
+		"a missing exe":      `{"command": ` + quoteJSON(t, missing) + `, "args": ["mcp"]}`,
+		"a name not on PATH": `{"command": "orbit-not-on-path", "args": ["mcp"]}`,
+		"a missing program":  `{"command": "no-existe", "args": ["mcp"]}`,
+		"another program":    `{"command": ` + quoteJSON(t, helper) + `, "args": ["mcp"]}`,
 	} {
 		if err := os.WriteFile(path, []byte(`{"mcpServers": {"orbit": `+entry+`}}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -98,6 +106,23 @@ func TestCheckAntigravity(t *testing.T) {
 		if item := checkAntigravityAt(home, true); item.Status != StatusWarning || item.Remediation == "" {
 			t.Errorf("%s: want a warning that says how to fix it, got %+v", name, item)
 		}
+	}
+
+	// A bare name counts when agy would find Orbit on PATH.
+	bin := t.TempDir()
+	name := "orbit"
+	if runtime.GOOS == "windows" {
+		name = "orbit.exe"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(path, []byte(`{"mcpServers": {"orbit": {"command": "orbit", "args": ["mcp"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if item := checkAntigravityAt(home, true); item.Status != StatusOK {
+		t.Fatalf("Orbit found on PATH: want ok, got %+v", item)
 	}
 }
 

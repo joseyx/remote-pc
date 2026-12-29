@@ -94,5 +94,5 @@ func isOrbitMCPEntry(raw json.RawMessage) bool {
 	if len(raw) == 0 || json.Unmarshal(raw, &entry) != nil {
 		return false
 	}
-	return entry.Command != "" && isOrbitExe(entry.Command)
+	return entry.Command != "" && IsOrbitExe(entry.Command)
 }

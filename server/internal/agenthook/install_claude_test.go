@@ -258,8 +258,8 @@ func TestIsOrbitExe(t *testing.T) {
 		`C:\orbit\python.exe`:          false,
 		``:                             false,
 	} {
-		if got := isOrbitExe(p); got != want {
-			t.Errorf("isOrbitExe(%q) = %v, want %v", p, got, want)
+		if got := IsOrbitExe(p); got != want {
+			t.Errorf("IsOrbitExe(%q) = %v, want %v", p, got, want)
 		}
 	}
 }
