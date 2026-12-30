@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -453,15 +452,12 @@ func CompareVersions(v1, v2 string) int {
 	core1, pre1 := splitSemver(v1)
 	core2, pre2 := splitSemver(v2)
 
-	nums1 := parseVersionNumbers(core1)
-	nums2 := parseVersionNumbers(core2)
+	nums1 := versionNumbers(core1)
+	nums2 := versionNumbers(core2)
 
 	for i := 0; i < 3; i++ {
-		if nums1[i] < nums2[i] {
-			return -1
-		}
-		if nums1[i] > nums2[i] {
-			return 1
+		if c := compareNumbers(nums1[i], nums2[i]); c != 0 {
+			return c
 		}
 	}
 
@@ -511,32 +507,53 @@ func comparePrerelease(a, b string) int {
 }
 
 func compareIdentifier(a, b string) int {
-	numA, errA := strconv.ParseUint(a, 10, 64)
-	numB, errB := strconv.ParseUint(b, 10, 64)
+	numA, numB := isNumber(a), isNumber(b)
 	switch {
-	case errA == nil && errB == nil:
-		switch {
-		case numA < numB:
-			return -1
-		case numA > numB:
-			return 1
-		}
-		return 0
-	case errA == nil:
+	case numA && numB:
+		return compareNumbers(a, b)
+	case numA:
 		return -1 // a number comes before a word
-	case errB == nil:
+	case numB:
 		return 1
 	}
 	return strings.Compare(a, b)
 }
 
-func parseVersionNumbers(v string) [3]int {
-	var result [3]int
-	parts := strings.Split(v, ".")
+// isNumber reports whether s is a run of digits, the form of a numeric version part.
+func isNumber(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// compareNumbers compares two runs of digits by value, however long they are: no number of
+// digits overflows, unlike parsing them into an integer.
+func compareNumbers(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	switch {
+	case len(a) < len(b):
+		return -1
+	case len(a) > len(b):
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+// versionNumbers returns the major, minor and patch numbers of a version's core, as digits. A
+// part that is missing or not a number counts as 0, so a build such as "dev" is older than any
+// release.
+func versionNumbers(core string) [3]string {
+	result := [3]string{"0", "0", "0"}
+	parts := strings.Split(core, ".")
 	for i := 0; i < len(parts) && i < 3; i++ {
-		num, err := strconv.Atoi(parts[i])
-		if err == nil {
-			result[i] = num
+		if isNumber(parts[i]) {
+			result[i] = parts[i]
 		}
 	}
 	return result

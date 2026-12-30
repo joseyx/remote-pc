@@ -33,6 +33,12 @@ func TestCompareVersions(t *testing.T) {
 		// Build metadata counts for nothing.
 		{"2.0.0+build.5", "2.0.0", 0},
 		{"2.0.0-rc.1+build.5", "2.0.0-rc.1", 0},
+		// Numbers compare by value however many digits they have, past what an integer holds.
+		{"2.0.0-100000000000000000000", "2.0.0-18446744073709551616", 1},
+		{"99999999999999999999.0.0", "100000000000000000000.0.0", -1},
+		{"1.18446744073709551616.0", "1.2.0", 1},
+		// A build without a version number is older than any release.
+		{"dev", "0.0.1", -1},
 	}
 
 	for _, tt := range tests {
