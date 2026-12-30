@@ -19,6 +19,11 @@ class AppConfig(context: Context) {
         get() = prefs.getString("token", "") ?: ""
         set(value) = prefs.edit().putString("token", value.trim()).apply()
 
+    // Agent alerts: a foreground service watches the PC and notifies when an agent needs you.
+    var agentAlerts: Boolean
+        get() = prefs.getBoolean("agent_alerts", false)
+        set(value) = prefs.edit().putBoolean("agent_alerts", value).apply()
+
     val baseUrl: String
         get() = "http://$host:$port"
 

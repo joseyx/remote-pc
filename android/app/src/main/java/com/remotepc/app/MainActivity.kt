@@ -16,6 +16,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.remotepc.app.agents.AgentWatchService
 import com.remotepc.app.data.model.VpnStatus
 import com.remotepc.app.data.network.ApiClient
 import com.remotepc.app.data.network.AppConfig
@@ -36,13 +37,28 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** An agent alert was tapped: open its terminal. */
+        const val ACTION_OPEN_SESSION = "com.remotepc.app.OPEN_SESSION"
+        const val EXTRA_SESSION_ID = "sessionId"
+        const val EXTRA_SESSION_NAME = "sessionName"
+    }
+
+    // The terminal an alert asked to open, until the navigation has opened it.
+    private var openSession by mutableStateOf<Pair<String, String>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         android.webkit.WebView.setWebContentsDebuggingEnabled(true)
         handleOrbitIntent(intent)
+        if (savedInstanceState == null) handleOpenSession(intent)
+        AgentWatchService.startIfEnabled(this)
         setContent {
             RemotePCTheme {
-                AppNavigation()
+                AppNavigation(
+                    openSession = openSession,
+                    onSessionOpened = { openSession = null }
+                )
             }
         }
     }
@@ -50,6 +66,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         handleOrbitIntent(intent)
+        handleOpenSession(intent)
+    }
+
+    private fun handleOpenSession(intent: android.content.Intent?) {
+        if (intent?.action != ACTION_OPEN_SESSION) return
+        val id = intent.getStringExtra(EXTRA_SESSION_ID)
+        if (id.isNullOrBlank()) return
+        openSession = id to (intent.getStringExtra(EXTRA_SESSION_NAME) ?: "Terminal")
     }
 
     private fun handleOrbitIntent(intent: android.content.Intent?) {
@@ -60,9 +84,12 @@ class MainActivity : ComponentActivity() {
                 val token = uri.getQueryParameter("token") ?: ""
                 if (!host.isNullOrBlank()) {
                     val config = AppConfig(this)
+                    val changed = config.host != host.trim() || config.port != port || config.token != token.trim()
                     config.host = host
                     config.port = port
                     config.token = token
+                    // Paired with another PC: the agent alerts watch the new one.
+                    if (changed) AgentWatchService.reconnect(this)
                 }
             }
         }
@@ -70,7 +97,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(
+    openSession: Pair<String, String>? = null,
+    onSessionOpened: () -> Unit = {}
+) {
     val navController = rememberNavController()
 
     NavHost(navController = navController, startDestination = "dashboard") {
@@ -113,6 +143,15 @@ fun AppNavigation() {
                 onBack = { navController.popBackStack() }
             )
         }
+    }
+
+    LaunchedEffect(openSession) {
+        val (id, name) = openSession ?: return@LaunchedEffect
+        // On top of the dashboard, so Back returns there even when another terminal was open.
+        navController.navigate("terminal/$id/${URLEncoder.encode(name, "UTF-8")}") {
+            popUpTo("dashboard")
+        }
+        onSessionOpened()
     }
 }
 

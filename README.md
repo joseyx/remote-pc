@@ -384,6 +384,9 @@ remote-pc/
 
 La app de Android te da control total de tu estación de trabajo desde cualquier lugar con conexión local o túnel WireGuard/Tailscale.
 
+### Avisos de agentes
+En **Settings → Agent alerts**, el teléfono te avisa cuando un agente te necesita (permiso, pregunta o error), se traba, termina su tarea o termina su turno. Al tocar el aviso se abre la terminal de ese agente. Como Orbit no usa la nube, la app mantiene abierta la conexión a `/ws/events` con un servicio en primer plano. Para que siga conectada con la pantalla apagada, permite que Orbit funcione en segundo plano, sin optimización de batería. Cada tipo de aviso tiene su propio canal de notificación, así que puedes silenciar uno en los ajustes de Android. Requiere Orbit 2.0 en la PC.
+
 ### Compilar e Instalar APK
 ```bash
 cd android

@@ -101,6 +101,9 @@ The columns map onto the existing bubble task status, so the sidebar and the boa
 
 **Android.** The app gets the same inbox and a push notification when an agent moves to Needs you, Stuck or Done. Approving a prompt from the phone is what lets you walk away from the desk while agents work.
 
+- Phase 1 ships the notifications (Settings → Agent alerts). Orbit has no cloud to push through, so a foreground service keeps `/ws/events` open. It refetches the terminal list on each `sessions` hint, and once a minute in case a hint is lost while reconnecting. It uses the `specialUse` type because `dataSync` stops after 6 hours a day on Android 15. A battery-optimization exemption keeps the connection through Doze.
+- An alert fires when a terminal enters Needs you, Stuck or Done. It also fires on Waiting, but only when a hook saw the turn end after the agent had been working: without hooks, every pause in the output counts as waiting. Each kind has its own notification channel, so it can be muted. An alert is removed when its terminal changes state or closes. The states present when the watch starts don't alert.
+
 **Orbit MCP.** The same actions become MCP tools, so another agent can supervise the bubbles too: `list_attention`, `send_to_bubble`, `answer_bubble`, `interrupt_bubble` and `wait_for_bubble`.
 
 ## Launching and queueing agents
