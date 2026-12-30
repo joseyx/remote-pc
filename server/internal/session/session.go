@@ -27,6 +27,17 @@ const (
 	// to be considered actively working rather than idle.
 	ActivityWorkingWindow = 4 * time.Second
 
+	// ResizeEchoWindow is how long after a resize the terminal's output is taken as its answer to
+	// it, not as the program's own output: ConPTY repaints the whole screen on every resize, even
+	// to the same size (1-11 ms after it, measured on Windows 11), and a full-screen CLI redraws
+	// itself. A client resizes a terminal each time it shows it, so counting that output made an
+	// idle terminal look busy whenever its bubble was opened.
+	ResizeEchoWindow = time.Second
+	// ResizeEchoMax caps how long a run of resizes (each within ResizeEchoWindow of the last, as
+	// while a window or a divider is dragged) keeps output from counting. It stays well under
+	// ActivityWorkingWindow, so an agent at work never looks silent.
+	ResizeEchoMax = 2 * time.Second
+
 	ActivityStateWorking = "working"
 	ActivityStateIdle    = "idle"
 	ActivityStateExited  = "exited"
@@ -98,6 +109,8 @@ type Session struct {
 	onActivity     func() // notified on working <-> idle transitions
 	lastOutputUnix atomic.Int64
 	wasWorking     atomic.Bool
+	resizedAt      time.Time // the last resize, guarded by mu (see resizeEcho)
+	resizeRunFrom  time.Time // the first resize of the run resizedAt belongs to
 }
 
 // ringBuffer stores recent terminal history up to maxSize, plus the terminal modes set by all
@@ -773,7 +786,9 @@ func (s *Session) readLoop() {
 
 			// Append to history buffer
 			s.buffer.Write(data)
-			s.markOutput(time.Now())
+			if now := time.Now(); !s.resizeEcho(now) {
+				s.markOutput(now)
+			}
 			if s.onWrite != nil {
 				s.onWrite()
 			}
@@ -840,12 +855,35 @@ func (s *Session) Resize(cols, rows uint16) error {
 	s.Cols = cols
 	s.Rows = rows
 	running := s.IsRunning
+	if running {
+		s.noteResize(time.Now()) // before the resize, so its repaint is never read first
+	}
 	s.mu.Unlock()
 
 	if !running {
 		return errors.New("session is not running")
 	}
 	return s.pty.Resize(cols, rows)
+}
+
+// noteResize records a resize at now; one within ResizeEchoWindow of the last continues its run.
+// s.mu must be held.
+func (s *Session) noteResize(now time.Time) {
+	if s.resizedAt.IsZero() || now.Sub(s.resizedAt) > ResizeEchoWindow {
+		s.resizeRunFrom = now
+	}
+	s.resizedAt = now
+}
+
+// resizeEcho reports whether output read at now is the terminal answering a resize rather than
+// the program writing: it came within ResizeEchoWindow of the last resize, in a run of resizes
+// that started at most ResizeEchoMax before. Such output still reaches the screen and the history;
+// it only does not count as activity (LastOutputAt), which every agent state reads.
+func (s *Session) resizeEcho(now time.Time) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.resizedAt.IsZero() && now.Sub(s.resizedAt) <= ResizeEchoWindow &&
+		now.Sub(s.resizeRunFrom) <= ResizeEchoMax
 }
 
 func (s *Session) GetHistory() []byte {
