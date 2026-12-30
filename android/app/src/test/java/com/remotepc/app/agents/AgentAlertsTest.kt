@@ -243,9 +243,12 @@ class AgentAlertsTest {
         assertTrue(tracker.update(listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00"))).post.isEmpty())
     }
 
-    // A gate that watches the PC in [server]; null while the alerts are off.
+    // A gate that watches the PC in [server]; null while the alerts are off. Like AppConfig, a
+    // write of the setting takes the gate's lock (see settle).
     private class Pc(var server: String? = "pc-a") {
-        val gate = AlertGate { server }
+        val lock = Any()
+        val gate = AlertGate(lock) { server }
+        fun settle(to: String?) = synchronized(lock) { server = to }
         fun feed(vararg sessions: Session): AlertChanges? {
             var changes: AlertChanges? = null
             return if (gate.update(gate.ticket(), sessions.toList()) { changes = it }) changes else null
@@ -276,7 +279,7 @@ class AgentAlertsTest {
         val pc = Pc()
         pc.feed(agent("working", reason = "hook_running"))
         val ticket = pc.gate.ticket()
-        pc.server = "pc-b"
+        pc.settle("pc-b")
         assertFalse(pc.gate.update(ticket, listOf(prompt)) { throw AssertionError("the old PC's listing") })
         // The new PC's first listing is a baseline, before the switch and after it.
         val first = pc.feed(prompt.copy(id = "b1"))!!
@@ -309,7 +312,7 @@ class AgentAlertsTest {
         val off = Pc()
         off.feed(agent("working", reason = "hook_running"))
         val ticket = off.gate.ticket()
-        off.server = null // the switch in Settings, or the Turn off action
+        off.settle(null) // the switch in Settings, or the Turn off action
         assertFalse(off.gate.update(ticket, listOf(prompt)) { throw AssertionError("posted after turning off") })
         assertFalse(off.gate.isWatching)
 
@@ -320,6 +323,36 @@ class AgentAlertsTest {
         assertFalse(stopped.gate.update(before, listOf(prompt)) { throw AssertionError("posted after the watch stopped") })
         assertEquals(null, stopped.feed(prompt))
         assertFalse(stopped.gate.isWatching)
+    }
+
+    @Test
+    fun turningOffNeverLandsBetweenTheCheckAndThePost() {
+        // A listing has passed its check and is posting when the switch in Settings goes off.
+        val pc = Pc()
+        pc.feed(agent("working", reason = "hook_running"))
+        val ticket = pc.gate.ticket()
+        val posting = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        var serverWhenPosted: String? = "unset"
+        val poster = Thread {
+            pc.gate.update(ticket, listOf(prompt)) {
+                posting.countDown()
+                release.await()
+                serverWhenPosted = pc.server // the post happens while the setting still says on
+            }
+        }.apply { start() }
+        posting.await()
+        val writer = Thread { pc.settle(null) }.apply { start() }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (writer.state != Thread.State.BLOCKED && writer.isAlive && System.currentTimeMillis() < deadline) Thread.yield()
+        assertEquals("the write waits for the post", Thread.State.BLOCKED, writer.state)
+        release.countDown()
+        poster.join(5_000)
+        writer.join(5_000)
+        assertEquals("pc-a", serverWhenPosted)
+        // Once written, no listing gets through: not one asked before, nor a new one.
+        assertFalse(pc.gate.update(ticket, listOf(prompt)) { throw AssertionError("posted after turning off") })
+        assertEquals(null, pc.feed(prompt))
     }
 
     @Test
@@ -339,7 +372,6 @@ class AgentAlertsTest {
             }
         }.apply { start() }
         posting.await()
-        pc.server = null
         val closer = Thread { pc.gate.close { events += "clear" } }.apply { start() }
         val deadline = System.currentTimeMillis() + 5_000
         while (closer.state != Thread.State.BLOCKED && closer.isAlive && System.currentTimeMillis() < deadline) Thread.yield()

@@ -93,16 +93,15 @@ internal fun alertKind(old: Session?, now: Session): AlertKind? = when (now.agen
 private val ALERT_STATES = AlertKind.entries.map { it.state }.toSet()
 
 /**
- * The alert tracker behind a lock, so that a change of PC, or turning the alerts off, cannot slip
- * between checking a listing and posting its alerts. [watched] names the PC whose alerts to show,
- * as the saved settings say it, or is null while the alerts are off. A listing asked of another PC,
- * or before a [switchServer], is dropped; the first listing of a new PC is a new baseline.
+ * The alert tracker behind [lock], so that a change of PC, or turning the alerts off, cannot slip
+ * between checking a listing and posting its alerts: the settings that [watched] reads must be
+ * written under the same lock. [watched] names the PC whose alerts to show, as the saved settings
+ * say it, or is null while the alerts are off. A listing asked of another PC, or before a
+ * [switchServer], is dropped; the first listing of a new PC is a new baseline.
  */
-class AlertGate(private val watched: () -> String?) {
+class AlertGate(private val lock: Any = Any(), private val watched: () -> String?) {
     /** The PC a listing or connection was asked of. */
     data class Ticket(val generation: Int, val server: String?)
-
-    private val lock = Any()
     private val tracker = AgentAlertTracker()
     private var generation = 0
     private var closed = false

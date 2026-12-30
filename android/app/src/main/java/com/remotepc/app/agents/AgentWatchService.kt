@@ -105,7 +105,7 @@ class AgentWatchService : Service() {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     // The alert tracker, and which PC it watches (as Settings saved it, while alerts are on): what
     // was asked of another PC is dropped.
-    private val alerts = AlertGate {
+    private val alerts = AlertGate(AppConfig.ALERTS_LOCK) {
         if (config.agentAlerts) "${config.baseUrl}#${config.token.hashCode()}" else null
     }
 
