@@ -169,6 +169,48 @@ func TestFillAgentStates(t *testing.T) {
 	}
 }
 
+// TestFillAgentStates_AgyBackgroundCommand replays what agy 1.6.5 sent for a command it moved to the
+// background: the turn ends with fullyIdle false while the command runs, and once it finishes agy
+// sends PostToolUse for it, resumes on its own and ends fully idle.
+func TestFillAgentStates_AgyBackgroundCommand(t *testing.T) {
+	s := &Server{agents: newAgentStore(10), reports: newAgentReportStore(10), agentTracker: agentstate.NewTracker()}
+	now := time.Now()
+	agy := agentTerm("agy-1", "b1", "agy", `C:\w\b1`, now.Add(-time.Hour))
+	silent := now.Add(-40 * time.Second) // agy redraws nothing while the command runs in the background
+	agy.LastOutputAt = &silent
+	infos := []*session.SessionInfo{agy}
+	no, yes := false, true
+	ev := func(name, tool, call string, idle *bool, at time.Time) agenthook.Event {
+		return agenthook.Event{Agent: "agy", Event: name, ConversationID: "c1", SessionID: "agy-1", Tool: tool, ToolCallID: call, FullyIdle: idle, At: at}
+	}
+
+	turn := now.Add(-time.Minute)
+	s.agents.apply(ev("PreInvocation", "", "", nil, turn), "b1")
+	s.agents.apply(ev("PreToolUse", "run_command", "call-1", nil, now.Add(-55*time.Second)), "b1")
+	s.agents.apply(ev("PreInvocation", "", "", nil, now.Add(-44*time.Second)), "b1")
+	s.agents.apply(ev("Stop", "", "", &no, now.Add(-42*time.Second)), "b1")
+	s.fillAgentStates(infos, now, true)
+	if agy.AgentState != agentstate.Working || agy.StateReason != agentstate.ReasonHookBackground {
+		t.Fatalf("turn ended with the command in the background: want working, got %+v", agy)
+	}
+	if !agy.StateSince.Equal(turn) {
+		t.Fatalf("background command: want working since the turn started, got %v", agy.StateSince)
+	}
+
+	// The command finishes: agy reports it and resumes on its own, then ends fully idle.
+	s.agents.apply(ev("PostToolUse", "run_command", "call-1", nil, now.Add(-3*time.Second)), "b1")
+	s.fillAgentStates(infos, now, true)
+	if agy.AgentState != agentstate.Working || agy.StateReason != agentstate.ReasonHookRunning {
+		t.Fatalf("background command finished: want working on the agent's new turn, got %+v", agy)
+	}
+	s.agents.apply(ev("PreInvocation", "", "", nil, now.Add(-2*time.Second)), "b1")
+	s.agents.apply(ev("Stop", "", "", &yes, now.Add(-time.Second)), "b1")
+	s.fillAgentStates(infos, now, true)
+	if agy.AgentState != agentstate.Waiting || agy.StateReason != agentstate.ReasonHookTurnEnded {
+		t.Fatalf("turn ended fully idle: want waiting, got %+v", agy)
+	}
+}
+
 func TestAgentStatesFingerprint(t *testing.T) {
 	a := &session.SessionInfo{ID: "a", AgentState: agentstate.Working, StateReason: agentstate.ReasonHookTool, AgentTool: "read_file"}
 	b := &session.SessionInfo{ID: "b"} // not an agent terminal

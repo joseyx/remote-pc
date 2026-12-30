@@ -47,6 +47,32 @@ func TestCompute(t *testing.T) {
 			want: Result{State: NeedsYou, Reason: ReasonHookError, Detail: "quota exceeded", Since: now.Add(-time.Minute)},
 		},
 		{
+			name: "turn ended with a background task running is still work, since the turn started",
+			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookTurnEnded, Background: true, TurnStartedAt: turn, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Working, Reason: ReasonHookBackground, Since: turn},
+		},
+		{
+			name: "background task with the turn start unknown falls back to the turn's end",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookTurnEnded, Background: true, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Working, Reason: ReasonHookBackground, Since: now.Add(-time.Minute)},
+		},
+		{
+			name: "background task running for StuckAfter is stuck",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookTurnEnded, Background: true, TurnStartedAt: turn, UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
+			want: Result{State: Stuck, Reason: ReasonNoProgress, Since: now.Add(-time.Minute)},
+		},
+		{
+			name: "an error at the turn's end wins over a background task",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookTurnEnded, Background: true, Error: "quota exceeded", UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookError, Detail: "quota exceeded", Since: now.Add(-time.Minute)},
+		},
+		{
+			name: "the agent's blocked report wins over a background task",
+			sig: Signals{Running: true, Hook: &Hook{State: HookTurnEnded, Background: true, TurnStartedAt: turn, UpdatedAt: now.Add(-time.Minute)},
+				Report: &Report{State: ReportBlocked, Summary: "necesito la clave", At: now.Add(-2 * time.Minute)}},
+			want: Result{State: NeedsYou, Reason: ReasonReportBlocked, Summary: "necesito la clave", Since: now.Add(-time.Minute)},
+		},
+		{
 			name: "the hook wins over quiet terminal output",
 			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookRunning, UpdatedAt: now.Add(-time.Minute)}},
 			want: Result{State: Working, Reason: ReasonHookRunning, Since: now.Add(-time.Minute)},

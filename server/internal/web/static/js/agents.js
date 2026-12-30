@@ -32,6 +32,7 @@ function agentStateDetail(s) {
             return s.agentTool ? `pide permiso para ${s.agentTool}` : 'espera tu respuesta';
         case 'hook_running': return 'pensando';
         case 'hook_turn_ended': return 'terminó su turno';
+        case 'hook_background': return 'tarea en segundo plano';
         case 'hook_error': return s.stateDetail ? `error: ${s.stateDetail}` : 'terminó con un error';
         case 'report_done': return 'tarea lista';
         case 'report_blocked': return 'pidió tu ayuda';

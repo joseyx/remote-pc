@@ -7,7 +7,9 @@
 // installed). The agent's report adds what neither can tell: that its task is done, or that it is
 // blocked on the user, once its turn ends. Two rules combine hooks and output: a pending tool call
 // over a terminal that went silent is a prompt waiting on the user (agy reports no permission
-// requests), and output resumed after a reported prompt means the user answered it.
+// requests), and output resumed after a reported prompt means the user answered it. A turn that
+// ended with background tasks still running (agy's Stop with fullyIdle false) is still work: the
+// agent resumes on its own when they finish.
 package agentstate
 
 import (
@@ -42,17 +44,18 @@ const (
 
 // Reasons name the signal that decided a state; the Cockpit words them for each card.
 const (
-	ReasonExited        = "exited"          // the terminal's process exited
-	ReasonHookRunning   = "hook_running"    // a turn is in progress, between tool calls
-	ReasonHookTool      = "hook_tool"       // a tool call is in progress (Result.Tool names it)
-	ReasonHookPrompt    = "hook_prompt"     // a tool call waits on the user: a permission prompt or a question (Result.Tool names it)
-	ReasonHookTurnEnded = "hook_turn_ended" // the turn ended normally
-	ReasonHookError     = "hook_error"      // the turn ended with an error (Result.Detail holds it)
-	ReasonNoProgress    = "no_progress"     // a turn is in progress but no hook event came for StuckAfter
-	ReasonOutput        = "output"          // recent terminal output (no hook events)
-	ReasonQuiet         = "quiet"           // no recent terminal output (no hook events)
-	ReasonReportDone    = "report_done"     // the agent reported its task done (Result.Summary says what)
-	ReasonReportBlocked = "report_blocked"  // the agent reported it needs the user (Result.Summary says why)
+	ReasonExited         = "exited"          // the terminal's process exited
+	ReasonHookRunning    = "hook_running"    // a turn is in progress, between tool calls
+	ReasonHookTool       = "hook_tool"       // a tool call is in progress (Result.Tool names it)
+	ReasonHookPrompt     = "hook_prompt"     // a tool call waits on the user: a permission prompt or a question (Result.Tool names it)
+	ReasonHookTurnEnded  = "hook_turn_ended" // the turn ended normally
+	ReasonHookError      = "hook_error"      // the turn ended with an error (Result.Detail holds it)
+	ReasonHookBackground = "hook_background" // the turn ended while a background task it started still runs
+	ReasonNoProgress     = "no_progress"     // a turn is in progress but no hook event came for StuckAfter
+	ReasonOutput         = "output"          // recent terminal output (no hook events)
+	ReasonQuiet          = "quiet"           // no recent terminal output (no hook events)
+	ReasonReportDone     = "report_done"     // the agent reported its task done (Result.Summary says what)
+	ReasonReportBlocked  = "report_blocked"  // the agent reported it needs the user (Result.Summary says why)
 )
 
 // Config holds the thresholds of the state model.
@@ -90,6 +93,12 @@ type Hook struct {
 	TurnStartedAt time.Time
 	// PromptAt is when the prompt of HookPrompt opened; when zero, UpdatedAt stands in.
 	PromptAt time.Time
+	// Background is set when the turn ended (HookTurnEnded) with background tasks of the agent still
+	// running, such as a command agy moved to the background after its WaitMsBeforeAsync. agy 1.6.5
+	// sends PostToolUse for such a command when it finishes and then resumes on its own, so the agent
+	// is not waiting for the user. A command it started as a daemon, such as a dev server, does not
+	// count: agy reports the turn fully idle while that keeps running.
+	Background bool
 	// UpdatedAt is when the last hook event happened.
 	UpdatedAt time.Time
 }
@@ -143,6 +152,19 @@ func compute(sig Signals, rep *Report, now time.Time, cfg Config) Result {
 			}
 			if r, ok := reported(rep, later(h.UpdatedAt, rep)); ok {
 				return r // the turn ended on the agent's own report: done, or blocked on the user
+			}
+			if h.Background {
+				// Its terminal stays silent meanwhile (agy draws the task as running and redraws
+				// nothing), so only the hook can tell; a task that runs for StuckAfter makes it stuck.
+				progress := later(h.UpdatedAt, rep)
+				if cfg.StuckAfter > 0 && now.Sub(progress) >= cfg.StuckAfter {
+					return Result{State: Stuck, Reason: ReasonNoProgress, Since: progress.Add(cfg.StuckAfter)}
+				}
+				since := h.TurnStartedAt
+				if since.IsZero() {
+					since = h.UpdatedAt
+				}
+				return Result{State: Working, Reason: ReasonHookBackground, Since: since}
 			}
 			return Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: h.UpdatedAt}
 		}
