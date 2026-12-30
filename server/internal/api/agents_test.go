@@ -150,9 +150,16 @@ func TestAgentStore_FollowsAClaudeTurn(t *testing.T) {
 		}
 	}
 
-	check(send(agenthook.Event{Event: "SessionStart", Source: "startup"}), "a new session waits at its prompt", agentstate.HookTurnEnded, "")
-	c := send(agenthook.Event{Event: "UserPromptSubmit"})
+	c := send(agenthook.Event{Event: "SessionStart", Source: "startup"})
+	check(c, "a new session waits at its prompt", agentstate.HookTurnEnded, "")
+	if !c.SessionStarted {
+		t.Fatalf("a new session is not a turn that ended: %+v", c)
+	}
+	c = send(agenthook.Event{Event: "UserPromptSubmit"})
 	check(c, "the prompt starts a turn", agentstate.HookRunning, "")
+	if c.SessionStarted {
+		t.Fatalf("a running turn is no fresh session: %+v", c)
+	}
 	if !c.TurnStartedAt.Equal(t0.Add(time.Second)) {
 		t.Fatalf("the turn starts with the prompt: %+v", c)
 	}
@@ -191,7 +198,7 @@ func TestAgentStore_FollowsAClaudeTurn(t *testing.T) {
 	check(send(agenthook.Event{Event: "Notification", NotificationType: "elicitation_dialog"}), "an MCP question", agentstate.HookPrompt, "")
 
 	c = send(agenthook.Event{Event: "StopFailure"})
-	if c.HookState != agentstate.HookTurnEnded || c.LastError == "" {
+	if c.HookState != agentstate.HookTurnEnded || c.LastError == "" || c.SessionStarted {
 		t.Fatalf("a turn ended by an API error must carry an error: %+v", c)
 	}
 	send(agenthook.Event{Event: "UserPromptSubmit"})
@@ -200,8 +207,13 @@ func TestAgentStore_FollowsAClaudeTurn(t *testing.T) {
 		t.Fatalf("an interrupted turn ends without an error: %+v", c)
 	}
 	c = send(agenthook.Event{Event: "SessionStart", Source: "clear"})
-	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "" {
-		t.Fatalf("/clear leaves a fresh prompt: %+v", c)
+	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "" || !c.SessionStarted || !c.TurnStartedAt.IsZero() {
+		t.Fatalf("/clear leaves a fresh prompt, with no turn: %+v", c)
+	}
+	send(agenthook.Event{Event: "UserPromptSubmit"})
+	c = send(agenthook.Event{Event: "Stop"})
+	if c.HookState != agentstate.HookTurnEnded || c.SessionStarted {
+		t.Fatalf("a turn after /clear ends like any other: %+v", c)
 	}
 }
 

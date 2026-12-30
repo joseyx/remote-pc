@@ -42,6 +42,11 @@ func TestCompute(t *testing.T) {
 			want: Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: now.Add(-time.Minute)},
 		},
 		{
+			name: "a session that started, resumed or cleared waits at a fresh prompt",
+			sig:  Signals{Running: true, Hook: &Hook{State: HookTurnEnded, SessionStart: true, UpdatedAt: now.Add(-time.Minute)}},
+			want: Result{State: Waiting, Reason: ReasonHookSessionStart, Since: now.Add(-time.Minute)},
+		},
+		{
 			name: "turn ended with an error needs you",
 			sig:  Signals{Running: true, Hook: &Hook{State: HookTurnEnded, Error: "quota exceeded", UpdatedAt: now.Add(-time.Minute)}},
 			want: Result{State: NeedsYou, Reason: ReasonHookError, Detail: "quota exceeded", Since: now.Add(-time.Minute)},

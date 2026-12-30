@@ -70,6 +70,9 @@ dependencies {
     // QR Code Scanning (Zero permissions required via Google Play Services)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
+    // Unit tests on the JVM (./gradlew testDebugUnitTest)
+    testImplementation("junit:junit:4.13.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

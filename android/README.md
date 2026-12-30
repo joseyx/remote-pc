@@ -14,6 +14,7 @@ Aplicación nativa para Android diseñada para conectarse al servidor de Remote 
   - Panel expandible con chips táctiles para cambiar entre múltiples locaciones (*Best*, *Miami*, *New York*, *Dallas*, *Chicago*, *Los Angeles*, *Toronto*, *London*, etc., o ciudad personalizada).
   - Selector de protocolos en un toque: *WireGuard*, *Stealth (443)*, *OpenVPN UDP/TCP*, *WSTunnel* e *IKEv2*.
   - Botón de transición en caliente `⚡ Apply & Switch` para cambiar de servidor o protocolo sin desconectar.
+- **Avisos de Agentes (Orbit 2.0)**: Con **Settings → Agent alerts** encendido, una notificación avisa cuando un agente te necesita, se traba, termina su tarea o termina su turno; al tocarla se abre su terminal. Un servicio en primer plano mantiene abierta la conexión a `/ws/events` de la PC (Orbit no usa la nube), vuelve a arrancar al reiniciar el teléfono y se reconecta solo. Cada tipo de aviso tiene su canal, para silenciarlo en los ajustes de Android.
 - **Navegador de Carpetas Remoto**: Permite explorar el disco duro de la PC desde el móvil para crear una terminal en la carpeta exacta del proyecto.
 - **Múltiples Sesiones**: Puedes tener varias sesiones abiertas en paralelo (ej. Claude trabajando en el backend, otra instancia en el frontend y una PowerShell libre) y alternar entre ellas en cualquier momento sin interrumpir los procesos.
 - **Desplazamiento y Auto-scroll Inteligente**: Desplazamiento fluido por todo el historial y seguimiento automático de la última línea de texto generada por Claude Code.
@@ -33,6 +34,8 @@ cd android
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Las pruebas unitarias corren en la JVM con `./gradlew testDebugUnitTest`. Gradle 8.7 necesita un JDK 17 o 21 en `JAVA_HOME`; con uno más nuevo no arranca.
 
 ## Configuración de Conexión
 

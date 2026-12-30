@@ -38,6 +38,9 @@ type AgentConversation struct {
 	// (a parallel tool finishing) move UpdatedAt; zero in the other states.
 	PromptAt  time.Time `json:"promptAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// SessionStarted: the conversation waits at a fresh prompt because the CLI started, resumed or
+	// cleared its session (Claude Code's SessionStart), not because a turn ended.
+	SessionStarted bool `json:"sessionStarted,omitempty"`
 
 	// openCalls holds the IDs of the tool calls started and not yet finished in the current turn,
 	// and callsUntracked whether one of them could not be recorded (no ID, or past maxOpenCalls).
@@ -100,6 +103,8 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 			// Claude Code starts (or resumes, or clears) at its prompt, waiting for the user. A
 			// compaction can happen mid-turn, so it changes nothing.
 			c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle, c.LastError = agentstate.HookTurnEnded, "", "", nil, ""
+			// No turn yet: a report of the turn before (a resumed conversation's done) is stale.
+			c.SessionStarted, c.TurnStartedAt = true, time.Time{}
 		}
 	case "PreInvocation", "UserPromptSubmit":
 		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
@@ -130,7 +135,7 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		}
 		c.LastError = ev.Error
 	case "Stop", "StopFailure", "Interrupt":
-		c.HookState, c.PendingTool = agentstate.HookTurnEnded, ""
+		c.HookState, c.PendingTool, c.SessionStarted = agentstate.HookTurnEnded, "", false
 		c.TerminationReason, c.FullyIdle, c.LastError = ev.TerminationReason, ev.FullyIdle, ev.Error
 		if ev.Event == "StopFailure" && c.LastError == "" {
 			c.LastError = "el turno terminó por un error de la API"
@@ -138,6 +143,9 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 	}
 	if c.HookState == "" {
 		c.HookState = agentstate.HookRunning
+	}
+	if c.HookState != agentstate.HookTurnEnded {
+		c.SessionStarted = false // a turn is running now
 	}
 	if c.HookState != agentstate.HookPrompt {
 		c.PromptAt = time.Time{}
