@@ -16,9 +16,23 @@ func TestCompareVersions(t *testing.T) {
 		{"1.1.0", "1.0.9", 1},
 		{"2.0.0", "1.99.99", 1},
 		{"0.9.5", "1.0.0", -1},
-		{"v1.0.0-rc1", "1.0.0", 0},
+		{"v1.0.0-rc1", "1.0.0", -1},
 		{"1.0.1-beta.1", "1.0.0", 1},
 		{"v1.2.3", "v1.2.4", -1},
+		// Pre-releases: the alpha follows 1.15.0 and comes before the beta and the final 2.0.0.
+		{"1.15.0", "2.0.0-alpha.1", -1},
+		{"2.0.0-alpha.1", "2.0.0-alpha.2", -1},
+		{"2.0.0-alpha.2", "2.0.0-alpha.10", -1},
+		{"2.0.0-alpha.1", "2.0.0-beta.1", -1},
+		{"2.0.0-beta.1", "2.0.0", -1},
+		{"2.0.0", "2.0.0-beta.1", 1},
+		{"2.0.0-alpha", "2.0.0-alpha.1", -1},
+		{"2.0.0-alpha.1", "2.0.0-alpha.beta", -1},
+		{"2.0.0-alpha.1", "v2.0.0-alpha.1", 0},
+		{"2.0.1-alpha.1", "2.0.0", 1},
+		// Build metadata counts for nothing.
+		{"2.0.0+build.5", "2.0.0", 0},
+		{"2.0.0-rc.1+build.5", "2.0.0-rc.1", 0},
 	}
 
 	for _, tt := range tests {

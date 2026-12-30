@@ -445,14 +445,16 @@ func getExpectedAssetName(goos, goarch string) string {
 	}
 }
 
-// CompareVersions compares two semver strings (e.g. "1.0.0" and "1.1.0").
-// Returns -1 if v1 < v2, 0 if v1 == v2, 1 if v1 > v2.
+// CompareVersions compares two versions by semver precedence (e.g. "1.0.0" and "1.1.0", or
+// "2.0.0-alpha.1"). Returns -1 if v1 < v2, 0 if v1 == v2, 1 if v1 > v2. A pre-release comes
+// before its release (2.0.0-alpha.1 < 2.0.0-beta.1 < 2.0.0), so an Orbit on a pre-release is
+// offered the next one and the final release; build metadata (+...) counts for nothing.
 func CompareVersions(v1, v2 string) int {
-	clean1 := cleanSemver(v1)
-	clean2 := cleanSemver(v2)
+	core1, pre1 := splitSemver(v1)
+	core2, pre2 := splitSemver(v2)
 
-	nums1 := parseVersionNumbers(clean1)
-	nums2 := parseVersionNumbers(clean2)
+	nums1 := parseVersionNumbers(core1)
+	nums2 := parseVersionNumbers(core2)
 
 	for i := 0; i < 3; i++ {
 		if nums1[i] < nums2[i] {
@@ -463,18 +465,69 @@ func CompareVersions(v1, v2 string) int {
 		}
 	}
 
-	return 0
+	return comparePrerelease(pre1, pre2)
 }
 
-func cleanSemver(v string) string {
+// splitSemver splits a version into its numbers and its pre-release: "v2.0.0-alpha.1+b5" gives
+// "2.0.0" and "alpha.1".
+func splitSemver(v string) (core, pre string) {
 	v = strings.TrimSpace(v)
 	v = strings.TrimPrefix(v, "v")
 	v = strings.TrimPrefix(v, "V")
-	// Strip prerelease or build metadata if present (e.g. 1.0.0-rc1 -> 1.0.0)
-	if idx := strings.IndexAny(v, "-+"); idx != -1 {
+	if idx := strings.IndexByte(v, '+'); idx != -1 {
 		v = v[:idx]
 	}
-	return v
+	if idx := strings.IndexByte(v, '-'); idx != -1 {
+		return v[:idx], v[idx+1:]
+	}
+	return v, ""
+}
+
+// comparePrerelease orders two pre-releases of the same version, as semver does. None (the
+// release itself) comes last. Otherwise they compare identifier by identifier: numbers by value
+// and before words, words alphabetically, and when one runs out first, it comes first.
+func comparePrerelease(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == "":
+		return 1
+	case b == "":
+		return -1
+	}
+	idsA, idsB := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(idsA) && i < len(idsB); i++ {
+		if c := compareIdentifier(idsA[i], idsB[i]); c != 0 {
+			return c
+		}
+	}
+	switch {
+	case len(idsA) < len(idsB):
+		return -1
+	case len(idsA) > len(idsB):
+		return 1
+	}
+	return 0
+}
+
+func compareIdentifier(a, b string) int {
+	numA, errA := strconv.ParseUint(a, 10, 64)
+	numB, errB := strconv.ParseUint(b, 10, 64)
+	switch {
+	case errA == nil && errB == nil:
+		switch {
+		case numA < numB:
+			return -1
+		case numA > numB:
+			return 1
+		}
+		return 0
+	case errA == nil:
+		return -1 // a number comes before a word
+	case errB == nil:
+		return 1
+	}
+	return strings.Compare(a, b)
 }
 
 func parseVersionNumbers(v string) [3]int {
