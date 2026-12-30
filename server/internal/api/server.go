@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"orbit/internal/agentstate"
 	"orbit/internal/bubble"
 	"orbit/internal/calendar"
 	"orbit/internal/clickup"
@@ -63,10 +64,16 @@ type Server struct {
 
 	projectMgr    *project.Manager
 	projectStarts sync.Map // "<project>/<task key>" while its bubble is being created
-	githubStore  *githubprs.Store
-	githubPoller *githubprs.Poller
+	githubStore   *githubprs.Store
+	githubPoller  *githubprs.Poller
 
 	notesMgr *notes.Manager
+
+	agents        *agentStore
+	reports       *agentReportStore
+	agentTracker  *agentstate.Tracker
+	agentStatesMu sync.Mutex // one terminal listing at a time, see listSessionsWithAgentStates
+	agentWatcher  *agentStateWatcher
 }
 
 func NewServer(cfg *config.Config, manager *session.Manager, version string) *Server {
@@ -82,6 +89,7 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 	bubbleMgr.SetOnChange(func() { events.publish(eventKindBubbles) })
 	bubbleMgr.SetOnWorkspacesChange(func() { events.publish(eventKindWorkspaces) })
 	manager.SetOnChange(func() { events.publish(eventKindSessions) })
+	manager.SetOnActivity(func() { events.publish(eventKindSessions) })
 
 	calendarMgr := calendar.NewManager(filepath.Join(dataDir, "calendar_notes"))
 	clickupStore, clickupPoller := newClickUpPoller(dataDir, pluginMgr, calendarMgr, events)
@@ -106,6 +114,9 @@ func NewServer(cfg *config.Config, manager *session.Manager, version string) *Se
 		githubStore:   githubStore,
 		githubPoller:  githubPoller,
 		notesMgr:      notesMgr,
+		agents:        newAgentStore(maxAgentConversations),
+		reports:       newAgentReportStore(maxAgentReports),
+		agentTracker:  agentstate.NewTracker(),
 	}
 }
 
@@ -138,6 +149,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.withAuth(s.handleDeleteSession))
 	mux.HandleFunc("/ws/session/{id}", s.handleWebSocket)
 	mux.HandleFunc("GET /ws/events", s.withAuth(s.handleEventsWebSocket))
+	mux.HandleFunc("GET /api/agents", s.withAuth(s.handleListAgents))
+	mux.HandleFunc("POST /api/agents/hook-events", s.withAuth(s.handleAgentHookEvent))
+	mux.HandleFunc("POST /api/agents/reports", s.withAuth(s.handleAgentReport))
 
 	// VPN Controls
 	mux.HandleFunc("GET /api/vpn/status", s.withAuth(s.handleVPNStatus))
@@ -832,7 +846,7 @@ func (s *Server) handleListDirectories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
-	sessions := s.manager.ListSessions()
+	sessions := s.listSessionsWithAgentStates()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(sessions)
 }
@@ -867,9 +881,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if req.Command == "" {
 		req.Command = s.cfg.DefaultShell
 	}
-	if req.Role == "" {
-		req.Role = "shell"
-	}
+	// Stored canonical: restoring a terminal after a restart tells agent terminals (reopened as a
+	// shell) by their exact role, and their command may be rewritten just below.
+	req.Role = bubble.NormalizeSessionRole(req.Role)
+	req.Command = bubble.LaunchCommand(req.Role, req.Command) // the Cockpit sends a bare "agy"
 
 	if req.BubbleID != "" {
 		if b, ok := s.bubbleMgr.GetBubble(req.BubbleID); ok && b != nil {
@@ -928,11 +943,13 @@ func (s *Server) handleGetSessionHistory(w http.ResponseWriter, r *http.Request)
 	if len(hist) < tailLen {
 		tailLen = len(hist)
 	}
+	tail := hist[len(hist)-tailLen:]
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"id":      id,
-		"snippet": string(hist[len(hist)-tailLen:]),
-		"length":  len(hist),
+		"id":         id,
+		"snippet":    string(tail),
+		"cleanLines": session.CleanTailLines(tail, 4),
+		"length":     len(hist),
 	})
 }
 
@@ -1212,7 +1229,7 @@ func (s *Server) spawnBubbleSession(b *bubble.Bubble, sessionRole string) {
 	case bubble.AgentClaude:
 		cmd = "claude"
 	case bubble.AgentAgy:
-		cmd = "agy"
+		cmd = bubble.AgyCommand
 	}
 	sName := fmt.Sprintf("%s (%s)", b.Name, role)
 	sess, err := s.manager.CreateBubbleSession(sName, b.Path, cmd, b.ID, role, 120, 30)
@@ -2094,5 +2111,3 @@ func (s *Server) handleGroqWhisperTranscribe(w http.ResponseWriter, r *http.Requ
 		"segments":      res.Segments,
 	})
 }
-
-

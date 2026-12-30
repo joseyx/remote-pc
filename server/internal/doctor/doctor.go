@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"orbit/internal/agenthook"
 	"orbit/internal/bubble"
 	"orbit/internal/config"
 	"orbit/internal/daemon"
@@ -74,22 +75,25 @@ func RunDiagnostics(cfg *config.Config, version string) *Report {
 	// 5. Claude Desktop MCP
 	report.Items = append(report.Items, checkClaudeDesktop())
 
-	// 6. Obsidian Vaults
+	// 6. Antigravity CLI MCP
+	report.Items = append(report.Items, checkAntigravity())
+
+	// 7. Obsidian Vaults
 	report.Items = append(report.Items, checkObsidian())
 
-	// 7. Network & Port
+	// 8. Network & Port
 	report.Items = append(report.Items, checkNetwork(cfg))
 
-	// 8. Windscribe VPN CLI
+	// 9. Windscribe VPN CLI
 	report.Items = append(report.Items, checkVPN())
 
-	// 9. Data Directory & Permissions
+	// 10. Data Directory & Permissions
 	report.Items = append(report.Items, checkStorage(cfg))
 
-	// 10. Orbit Daemon Active Status
+	// 11. Orbit Daemon Active Status
 	report.Items = append(report.Items, checkDaemon(cfg))
 
-	// 11. Universal Workspaces Abstraction
+	// 12. Universal Workspaces Abstraction
 	report.Items = append(report.Items, checkWorkspaces(cfg))
 
 	// Count metrics
@@ -296,6 +300,95 @@ func checkClaudeDesktop() CheckItem {
 		Details:     fmt.Sprintf("Configuración: %s", configPath),
 		Remediation: "Ejecuta 'orbit setup-mcp' para vincularlo con un solo comando",
 	}
+}
+
+// checkAntigravity reports whether Orbit's MCP server is registered in Antigravity CLI's global MCP
+// file, the only one agy reads.
+func checkAntigravity() CheckItem {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	return checkAntigravityAt(home, home != "" && mcp.AgyInstalled(home))
+}
+
+func checkAntigravityAt(home string, installed bool) CheckItem {
+	item := CheckItem{Category: "Agentes IA (MCP)", Name: "Antigravity CLI"}
+	if home == "" {
+		// Without the home folder neither agy nor its MCP file can be found: don't call it missing.
+		item.Status = StatusWarning
+		item.Message = "No se pudo determinar la carpeta personal del usuario para revisar Antigravity CLI"
+		item.Remediation = "Revisa la variable de entorno HOME"
+		if runtime.GOOS == "windows" {
+			item.Remediation = "Revisa la variable de entorno USERPROFILE"
+		}
+		return item
+	}
+	if !installed {
+		item.Status = StatusOK
+		item.Message = "Antigravity CLI no está instalado (opcional)"
+		return item
+	}
+	path := agenthook.AgyGlobalMCPPath(home)
+	item.Details = fmt.Sprintf("Configuración: %s", path)
+	var root struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	data, err := os.ReadFile(path)
+	switch {
+	case err != nil && !os.IsNotExist(err):
+		item.Status = StatusWarning
+		item.Message = "No se pudo leer la configuración MCP de Antigravity CLI"
+		item.Remediation = "Revisa los permisos del archivo"
+		return item
+	case err == nil && json.Unmarshal(data, &root) != nil:
+		item.Status = StatusWarning
+		item.Message = "Formato JSON inválido en mcp_config.json"
+		// setup-mcp leaves a broken file alone, so the file has to be fixed first.
+		item.Remediation = "Corrige la sintaxis del archivo y después ejecuta 'orbit setup-mcp'"
+		return item
+	}
+	if raw, ok := root.MCPServers[agenthook.MCPServerName]; ok {
+		var entry struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		}
+		switch {
+		case !strings.HasPrefix(strings.TrimSpace(string(raw)), "{"):
+			// setup-mcp refuses an entry that isn't an object, as it might not be Orbit's.
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json no es un objeto JSON"
+			item.Remediation = "Borra o corrige la entrada 'orbit' y después ejecuta 'orbit setup-mcp'"
+		case json.Unmarshal(raw, &entry) != nil || entry.Command == "" || len(entry.Args) == 0 || entry.Args[0] != "mcp":
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json no ejecuta el servidor MCP de Orbit"
+			item.Remediation = "Ejecuta 'orbit setup-mcp' para corregirla"
+		case !agenthook.IsOrbitExe(entry.Command):
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json corre un programa que no es Orbit"
+			item.Remediation = "Ejecuta 'orbit setup-mcp' para apuntarla a este Orbit"
+		case !commandExists(entry.Command):
+			item.Status = StatusWarning
+			item.Message = "La entrada 'orbit' de mcp_config.json apunta a un ejecutable que no existe"
+			item.Remediation = "Ejecuta 'orbit setup-mcp' para apuntarla a este Orbit"
+		default:
+			item.Status = StatusOK
+			item.Message = "Servidor Orbit MCP registrado en Antigravity CLI"
+		}
+		return item
+	}
+	item.Status = StatusWarning
+	item.Message = "Antigravity CLI instalado pero sin Orbit MCP vinculado"
+	item.Remediation = "Ejecuta 'orbit setup-mcp' para que agy pueda usar las herramientas de Orbit, como report_status"
+	return item
+}
+
+// commandExists reports whether an MCP server's command can be started, as the client that starts
+// it would find it: a path must name a program (a file, not a folder, and on Unix one allowed to
+// run), and a bare name must be such a program on PATH. exec.LookPath checks both.
+func commandExists(command string) bool {
+	_, err := exec.LookPath(command)
+	return err == nil
 }
 
 func checkObsidian() CheckItem {

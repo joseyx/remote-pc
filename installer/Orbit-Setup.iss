@@ -3,8 +3,10 @@
 
 #define MyAppName "Orbit"
 #ifndef MyAppVersion
-#define MyAppVersion "1.15.0"
+#define MyAppVersion "2.0.0-alpha.1"
 #endif
+; VersionInfoVersion takes only numbers (a.b.c.d): a pre-release such as 2.0.0-alpha.1 stamps 2.0.0
+#define MyAppFileVersion Pos("-", MyAppVersion) > 0 ? Copy(MyAppVersion, 1, Pos("-", MyAppVersion) - 1) : MyAppVersion
 #define MyAppPublisher "Orbit"
 #define MyAppExeName "orbit.exe"
 
@@ -16,7 +18,7 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppCopyright=Copyright (c) 2026 Jose. MIT License.
 ; Version info of Orbit-Setup.exe itself (FileVersion); without it Windows shows it empty
-VersionInfoVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppFileVersion}
 DefaultDirName={localappdata}\Orbit
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes

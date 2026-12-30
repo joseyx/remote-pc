@@ -103,6 +103,7 @@ func (s *Server) StartBackgroundJobs() {
 	if s.githubPoller != nil {
 		s.githubPoller.Start()
 	}
+	s.startAgentStateWatcher()
 }
 
 // StopBackgroundJobs stops them, cancelling work in flight.
@@ -113,6 +114,7 @@ func (s *Server) StopBackgroundJobs() {
 	if s.githubPoller != nil {
 		s.githubPoller.Stop()
 	}
+	s.stopAgentStateWatcher()
 }
 
 func writeJSONStatus(w http.ResponseWriter, code int, v any) {

@@ -36,6 +36,9 @@ const (
 	// eventKindNotes: a note was created, edited, appended to or deleted (from the Cockpit or an MCP
 	// tool); the page reloads the "💡 Notas" tab if it is showing it.
 	eventKindNotes = "notes"
+	// eventKindAgents: an agent CLI hook reported a new state for one of its conversations; the
+	// page fetches /api/agents.
+	eventKindAgents = "agents"
 
 	// eventCoalesceWindow merges the bursts a single operation produces (creating a bubble rescans
 	// worktrees, then spawns its terminal) into one hint per kind.

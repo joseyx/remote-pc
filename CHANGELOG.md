@@ -3,6 +3,30 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.0.0-alpha.1] - 2026-12-30
+
+Primera versión preliminar de **Orbit 2.0**, la fase 1 del épico #123 ("Ver cada agente"): Orbit sabe qué hace cada agente de IA y lo muestra en el Cockpit y en el teléfono. Es una alpha: la fase cierra tras una semana de uso diario en Brif en la que los estados coincidan con lo que muestra la terminal (#119).
+
+### ✨ Nuevas Funcionalidades (Features)
+- **Estado de cada agente** (#125, #126): cada terminal de agente está en uno de seis estados: trabajando, te necesita, esperando, trabado (15 min sin avances), terminó y sin agente.
+  - La tarjeta de cada bubble muestra el estado, su detalle y el tiempo en él, en vivo por `/ws/events` (por ejemplo "🚀 Trabajando · usando run_command · 10 s"). Con varios agentes muestra el que más te necesita.
+  - `/api/sessions` trae en cada terminal su estado, desde cuándo y por qué, además de `activityState` y `lastOutputAt`.
+- **Hook de Antigravity CLI** (#125): `orbit hook agy` recibe los eventos de agy (inicio, turnos, herramientas y fin de turno). Nunca guarda argumentos ni resultados de herramientas, ni el texto del usuario. `orbit setup-hooks` lo instala.
+- **Permisos de agy y modo auto** (#127): la tarjeta pasa a "Te necesita" cuando agy espera un permiso o hace una pregunta, y Orbit abre agy en modo auto para que pregunte lo menos posible.
+- **Hook de Claude Code** (#128): `orbit hook claude` lee los hooks de Claude Code, así que sus terminales muestran su estado exacto, incluidos sus avisos de permisos. `orbit setup-hooks claude` lo agrega a `~/.claude/settings.json` sin tocar el resto de tu configuración.
+- **`report_status`** (#129, #130): nueva herramienta MCP con la que el agente reporta `working`, `blocked` o `done` con una línea de resumen, que su tarjeta muestra. `orbit setup-mcp` registra el MCP de Orbit en Antigravity CLI, y dentro de una terminal de Orbit el servidor les pide a los agentes que reporten.
+- **Avisos en Android** (#132): la app avisa en el teléfono cuando un agente te necesita, se traba, termina su tarea o termina su turno (Settings → **Agent alerts**). Un servicio en primer plano mantiene la conexión con la PC, sin nube, y al tocar el aviso se abre la terminal del agente.
+
+### 🐛 Correcciones (Bug Fixes)
+- **Comandos de agy en segundo plano** (#131): mientras agy corre un comando largo, la tarjeta dice "Trabajando · tarea en segundo plano" en vez de "Esperando".
+- **Inicio de sesión de Claude** (#132): arrancar, retomar o limpiar (`/clear`) una sesión de Claude Code ya no cuenta como un turno terminado (razón `hook_session_start`, "lista para empezar"), ni vuelve a mostrar como terminado el reporte del turno anterior.
+- **Versiones preliminares:** el actualizador ordena una versión preliminar antes de su versión final (2.0.0-alpha.1 < 2.0.0-beta.1 < 2.0.0), así que esta alpha recibirá la beta y la 2.0.0. El instalador también compila con una versión preliminar.
+
+### 📚 Documentación
+- **Diseño de Orbit 2.0** (#124): `docs/orbit-2.0/README.md` describe el modelo de estados y las fases del épico #123.
+
+---
+
 ## [1.15.0] - 2026-12-04
 
 ### 🐛 Correcciones (Bug Fixes)

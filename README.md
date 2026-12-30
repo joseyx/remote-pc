@@ -73,7 +73,7 @@ cd server
 go build -ldflags="-s -w" -o ../bin/orbit ./cmd/server
 cd ..
 
-# 3. Registrar MCP en Claude Code y Claude Desktop
+# 3. Registrar MCP en Claude Code, Claude Desktop y Antigravity CLI
 ./bin/orbit setup-mcp
 
 # 4. Iniciar Orbit Cockpit
@@ -93,6 +93,9 @@ orbit setup-mcp
 Este comando detecta y configura automáticamente tus clientes:
 - **Claude Code CLI**: Agregado a `~/.claude.json`.
 - **Claude Desktop**: Configurado en `%APPDATA%\Claude` (Windows), `~/Library/Application Support/Claude` (macOS) o `~/.config/Claude` (Linux).
+- **Antigravity CLI (`agy`)**: Agregado a `~/.gemini/config/mcp_config.json`, el único archivo MCP que lee agy. Conserva los demás servidores y guarda un respaldo antes del primer cambio.
+
+Dentro de una terminal de Orbit, el servidor MCP le pide al agente que informe su estado con `report_status` en cada tarea de varios pasos, para que la tarjeta de su bubble muestre en qué va.
 
 Verifica el estado en cualquier momento con:
 ```bash
@@ -100,7 +103,7 @@ claude mcp list
 # orbit: C:\...\orbit.exe mcp - √ Connected
 ```
 
-### Catálogo de Herramientas MCP (27 Herramientas Base)
+### Catálogo de Herramientas MCP (28 Herramientas Base)
 
 Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin está activo.
 
@@ -133,6 +136,7 @@ Las herramientas de plugins (ClickUp, Groq Whisper) se suman mientras el plugin 
 | `get_note` | Muestra una nota personal completa por su ID o su título. |
 | `save_note` | Crea una nota personal (no duplica títulos) o reemplaza una existente con `note_id`. |
 | `append_note` | Agrega texto al final de una nota sin tocar lo que ya tiene; si no existe una con ese título, la crea. |
+| `report_status` | El agente informa en qué va (`working`, `blocked` o `done`) con una línea de resumen, que se ve en la tarjeta de su bubble. |
 
 ---
 
@@ -341,7 +345,7 @@ remote-pc/
 │   │   ├── config/             # Carga y resolución central de datos (data/)
 │   │   ├── git/                # Helpers de Git (status, diff, branch, log)
 │   │   ├── installer/          # Registro de Windows y symlinks Unix (~/.local/bin)
-│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (27 herramientas base)
+│   │   ├── mcp/                # Servidor MCP JSON-RPC 2.0 nativo (28 herramientas base)
 │   │   ├── notes/              # Notas personales en Markdown (tips, comandos, lecciones)
 │   │   ├── obsidian/           # Búsqueda y lectura de Vaults de Obsidian
 │   │   ├── project/            # Proyectos: fases, tareas, dependencias, esperas y enlace con bubbles
@@ -379,6 +383,9 @@ remote-pc/
 ## 📱 Aplicación Móvil Android (Orbit Mobile)
 
 La app de Android te da control total de tu estación de trabajo desde cualquier lugar con conexión local o túnel WireGuard/Tailscale.
+
+### Avisos de agentes
+En **Settings → Agent alerts**, el teléfono te avisa cuando un agente te necesita (permiso, pregunta o error), se traba, termina su tarea o termina su turno. Al tocar el aviso se abre la terminal de ese agente. Como Orbit no usa la nube, la app mantiene abierta la conexión a `/ws/events` con un servicio en primer plano. Para que siga conectada con la pantalla apagada, permite que Orbit funcione en segundo plano, sin optimización de batería. Cada tipo de aviso tiene su propio canal de notificación, así que puedes silenciar uno en los ajustes de Android. Requiere Orbit 2.0 en la PC.
 
 ### Compilar e Instalar APK
 ```bash

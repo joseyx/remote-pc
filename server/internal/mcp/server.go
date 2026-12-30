@@ -13,6 +13,25 @@ import (
 	"orbit/internal/plugin"
 )
 
+// initializeResult answers the client's initialize request. Inside an Orbit terminal it also carries
+// instructions, which the client shows the model, so the agent keeps its card up to date.
+func initializeResult() map[string]interface{} {
+	result := map[string]interface{}{
+		"protocolVersion": "2024-11-05",
+		"capabilities": map[string]interface{}{
+			"tools": map[string]interface{}{},
+		},
+		"serverInfo": map[string]interface{}{
+			"name":    "orbit",
+			"version": "1.3.1",
+		},
+	}
+	if instructions := serverInstructions(); instructions != "" {
+		result["instructions"] = instructions
+	}
+	return result
+}
+
 type JSONRPCRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -93,16 +112,7 @@ func RunServer() error {
 			sendResponse(JSONRPCResponse{
 				JSONRPC: "2.0",
 				ID:      req.ID,
-				Result: map[string]interface{}{
-					"protocolVersion": "2024-11-05",
-					"capabilities": map[string]interface{}{
-						"tools": map[string]interface{}{},
-					},
-					"serverInfo": map[string]interface{}{
-						"name":    "orbit",
-						"version": "1.3.1",
-					},
-				},
+				Result:  initializeResult(),
 			})
 
 		case "notifications/initialized":

@@ -32,9 +32,16 @@ import (
 // release version; `go generate ./cmd/...` gives a development build the same resources.
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc --arch amd64
 
-var Version = "1.15.0"
+var Version = "2.0.0-alpha.1"
 
 func main() {
+	// Agent CLIs run `orbit hook` on every tool call: answer before any startup work (such as
+	// cleaning old binaries next to the executable) so the hook stays fast and touches nothing.
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		hookCLI(os.Args[2:])
+		return
+	}
+
 	exePath, err := os.Executable()
 	if err != nil {
 		exePath = os.Args[0]
@@ -91,6 +98,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+
+		case "setup-hooks":
+			os.Exit(setupHooksCLI(exePath, os.Args[2:]))
+
+		case "uninstall-hooks":
+			os.Exit(uninstallHooksCLI(os.Args[2:]))
 
 		case "setup-mcp":
 			if err := mcp.SetupMCP(exePath); err != nil {
@@ -189,6 +202,12 @@ func main() {
 			}
 		}
 	}
+	// The daemon hosts many terminals, so no terminal ID is its own. One inherited from the Orbit
+	// terminal it was started in would reach terminals opened through the in-process PTY fallback,
+	// which inherit this environment, and their hooks would report a terminal this daemon does not
+	// know. Without it they report none and are matched by bubble. Each pty-host sets its own.
+	_ = os.Unsetenv(pty.SessionIDEnv)
+
 	manager := session.NewManager(cfg.MaxHistoryKB, sessionsFile)
 	if err := manager.RestoreSessions(); err != nil {
 		log.Printf("Warning: failed to restore previous sessions: %v", err)
@@ -271,8 +290,11 @@ func printUsage() {
 	fmt.Println("  check-update       Verifica si existe una versión más reciente de Orbit")
 	fmt.Println("  update [--force]   Actualiza Orbit automáticamente a la última versión")
 	fmt.Println("  mcp                Ejecuta el servidor MCP JSON-RPC 2.0 por stdio (para Claude)")
-	fmt.Println("  setup-mcp          Configura el servidor MCP en Claude Code y Claude Desktop")
-	fmt.Println("  uninstall-mcp      Remueve la configuración MCP de Claude Code y Claude Desktop")
+	fmt.Println("  setup-mcp          Configura el servidor MCP en Claude Code, Claude Desktop y Antigravity CLI")
+	fmt.Println("  uninstall-mcp      Remueve la configuración MCP de Claude Code, Claude Desktop y Antigravity CLI")
+	fmt.Println("  setup-hooks [agy|claude|all]  Instala el hook de Orbit en Antigravity CLI (por defecto) o Claude Code")
+	fmt.Println("  uninstall-hooks [agy|claude|all]  Quita el hook de Orbit (por defecto, de ambos)")
+	fmt.Println("  hook <agente>      Lo ejecuta el CLI del agente en cada evento de hook (uso interno)")
 	fmt.Println("  add-path           Agrega el directorio del ejecutable al PATH del usuario")
 	fmt.Println("  remove-path        Remueve el directorio del ejecutable del PATH del usuario")
 	fmt.Println("  install            Instala Orbit en el PATH del usuario y configura el MCP")
@@ -496,6 +518,12 @@ func ptyHostCLI() {
 	if *socketPath == "" {
 		fmt.Fprintln(os.Stderr, "Missing required flag: --socket")
 		os.Exit(1)
+	}
+
+	// This process hosts a single terminal, so its environment can name it: the shell and every
+	// program started in it inherit the ID, and agent CLI hooks (`orbit hook`) report it back.
+	if *sessionID != "" {
+		_ = os.Setenv(pty.SessionIDEnv, *sessionID)
 	}
 
 	if err := pty.RunWorker(*sessionID, *socketPath, *cmdStr, *cwd, uint16(*cols), uint16(*rows)); err != nil {

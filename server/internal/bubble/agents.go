@@ -15,6 +15,32 @@ const (
 // AllAgents lists the AI CLI agents supported by Orbit in canonical order.
 var AllAgents = []string{AgentClaude, AgentAgy}
 
+// AgyCommand is how Orbit starts Antigravity CLI: in auto mode, which runs the tool calls agy
+// judges safe and asks only about the rest, so an agent Orbit opens stops for the user as rarely
+// as agy allows. --mode applies to that session only; agy's saved settings stay as they are.
+const AgyCommand = "agy --mode auto"
+
+// NormalizeSessionRole is the canonical form of a terminal role as a client sends it: lower case,
+// without surrounding spaces, and "shell" when empty. Orbit compares roles exactly ("agy",
+// "claude", "server"), among other places when it restores terminals after a restart.
+func NormalizeSessionRole(role string) string {
+	r := strings.ToLower(strings.TrimSpace(role))
+	if r == "" {
+		return "shell"
+	}
+	return r
+}
+
+// LaunchCommand is the command line that starts a terminal of the given role: a bare "agy" for an
+// agy terminal becomes AgyCommand. Any other command, an agy one with its own flags included, is
+// kept as given.
+func LaunchCommand(role, command string) string {
+	if strings.EqualFold(strings.TrimSpace(role), AgentAgy) && strings.EqualFold(strings.TrimSpace(command), AgentAgy) {
+		return AgyCommand
+	}
+	return command
+}
+
 // IsKnownAgent reports whether id is a supported AI agent identifier ("claude" or "agy").
 func IsKnownAgent(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {

@@ -121,6 +121,46 @@ func TestDetectAgentFromSession(t *testing.T) {
 	}
 }
 
+func TestLaunchCommand(t *testing.T) {
+	cases := []struct {
+		role, cmd, want string
+	}{
+		{"agy", "agy", AgyCommand},
+		{"AGY", " agy ", AgyCommand},
+		{"agy", "agy --mode accept-edits", "agy --mode accept-edits"}, // its own flags win
+		{"shell", "agy", "agy"},                                       // not an agent terminal
+		{"claude", "claude", "claude"},
+		{"shell", "powershell.exe", "powershell.exe"},
+	}
+	for _, tc := range cases {
+		if got := LaunchCommand(tc.role, tc.cmd); got != tc.want {
+			t.Errorf("LaunchCommand(%q, %q) = %q, want %q", tc.role, tc.cmd, got, tc.want)
+		}
+	}
+	if got := DetectAgentFromCommand(AgyCommand); got != AgentAgy {
+		t.Errorf("AgyCommand must still be detected as agy (allowed-agents check), got %q", got)
+	}
+}
+
+func TestNormalizeSessionRole(t *testing.T) {
+	for in, want := range map[string]string{
+		"AGY":      AgentAgy,
+		" Claude ": AgentClaude,
+		"":         "shell",
+		"  ":       "shell",
+		"server":   "server",
+	} {
+		if got := NormalizeSessionRole(in); got != want {
+			t.Errorf("NormalizeSessionRole(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// A rewritten agy command is only ever stored with the exact role the restore check knows.
+	role := NormalizeSessionRole("AGY")
+	if role != AgentAgy || LaunchCommand(role, "agy") != AgyCommand {
+		t.Errorf("an AGY request must be stored as role %q with %q, got %q", AgentAgy, AgyCommand, role)
+	}
+}
+
 func TestWorkspaceAllowedAgentsPersistence(t *testing.T) {
 	tmpDir := t.TempDir()
 	wsDir := filepath.Join(tmpDir, "repo")

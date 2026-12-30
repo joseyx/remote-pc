@@ -13,7 +13,15 @@ data class Session(
     val exitCode: Int = 0,
     val createdAt: String = "",
     val bubbleId: String = "",
-    val role: String = "shell" // "claude", "server", "agy", "shell"
+    val role: String = "shell", // "claude", "server", "agy", "shell"
+    // Agent state (Orbit 2.0), set only on agent terminals: working, needs_you, waiting, stuck,
+    // done or offline. See docs/orbit-2.0/README.md#agent-state-model.
+    val agentState: String = "",
+    val stateSince: String = "",
+    val stateReason: String = "",
+    val agentTool: String = "",
+    val stateDetail: String = "",
+    val agentSummary: String = ""
 )
 
 @Serializable

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.remotepc.app.agents.AgentWatchService
 import com.remotepc.app.data.network.ApiClient
 import com.remotepc.app.data.network.AppConfig
 import com.remotepc.app.ui.theme.TerminalAccent
@@ -85,9 +88,12 @@ fun SettingsScreen(
     }
 
     fun saveConfig() {
+        val changed = config.host != host.trim() || config.port != port.trim() || config.token != token.trim()
         config.host = host
         config.port = port
         config.token = token
+        // The agent alerts watch the saved server: point them at the new one.
+        if (changed) AgentWatchService.reconnect(context)
     }
 
     fun parseAndApply(payload: String): Boolean {
@@ -206,6 +212,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .background(TerminalBackground)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
             // Fast Pairing Card (QR & Clipboard)
@@ -323,7 +330,11 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            AgentAlertsCard(config = config, beforeEnable = { saveConfig() })
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             Button(
                 onClick = {
