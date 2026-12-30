@@ -49,8 +49,18 @@ class AgentAlertsTest {
                 shell(),
             )
         )
-        assertEquals(setOf("s1", "s3"), changes.keepOnly)
+        // Each by the event it announces: an alert about another event of the same terminal is stale.
+        val since = "2026-12-30T10:00:00-06:00"
+        assertEquals(mapOf("s1" to "needs_you@$since", "s3" to "waiting@$since"), changes.keepOnly)
         assertEquals(null, AgentAlertTracker().also { it.update(emptyList()) }.update(emptyList()).keepOnly)
+    }
+
+    @Test
+    fun anAlertsEventIsItsStateAndSince() {
+        val prompt = agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt")
+        assertEquals("needs_you@2026-12-30T10:05:00-06:00", alertEvent(prompt))
+        // The terminal moved on to Done while no watch ran: the Needs you alert no longer holds.
+        assertFalse(alertEvent(prompt) == alertEvent(agent("done", since = "2026-12-30T10:05:00-06:00")))
     }
 
     @Test
@@ -109,28 +119,43 @@ class AgentAlertsTest {
 
     @Test
     fun claudeStartingOrClearingIsQuiet() {
-        // Claude Code's SessionStart (startup, resume, /clear) also leaves it waiting with
-        // hook_turn_ended. Its banner counts as output-only work, which is not a turn.
+        // Claude Code's SessionStart (startup, resume, /clear) leaves it waiting at a fresh prompt:
+        // the daemon says hook_session_start, not hook_turn_ended.
         val starting = trackerAfter(agent("working", reason = "output", role = "claude"))
         val started = starting.update(
-            listOf(agent("waiting", since = "2026-12-30T10:00:05-06:00", reason = "hook_turn_ended", role = "claude"))
+            listOf(agent("waiting", since = "2026-12-30T10:00:05-06:00", reason = "hook_session_start", role = "claude"))
         )
         assertTrue(started.post.isEmpty())
 
         val clearing = trackerAfter(agent("waiting", since = "2026-12-30T10:00:00-06:00", reason = "hook_turn_ended", role = "claude"))
         val cleared = clearing.update(
-            listOf(agent("waiting", since = "2026-12-30T10:03:00-06:00", reason = "hook_turn_ended", role = "claude"))
+            listOf(agent("waiting", since = "2026-12-30T10:03:00-06:00", reason = "hook_session_start", role = "claude"))
         )
         assertTrue(cleared.post.isEmpty())
         assertEquals(listOf("s1"), cleared.clear)
     }
 
     @Test
+    fun aWholeTurnBetweenTwoListingsAlertsWaiting() {
+        // No listing saw the turn run: after Done, after a /clear and after another turn end.
+        for (before in listOf(
+            agent("done", reason = "report_done"),
+            agent("waiting", reason = "hook_session_start"),
+            agent("waiting", reason = "hook_turn_ended"),
+        )) {
+            val tracker = trackerAfter(before)
+            val changes = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:03:00-06:00", reason = "hook_turn_ended")))
+            assertEquals(before.stateReason, listOf(AlertKind.WAITING), kinds(changes))
+        }
+    }
+
+    @Test
     fun eachTurnAlertsOnce() {
         val tracker = trackerAfter(agent("working", reason = "hook_running"))
         assertEquals(1, tracker.update(listOf(agent("waiting", since = "2026-12-30T10:01:00-06:00", reason = "hook_turn_ended"))).post.size)
-        // A SessionStart after it (a /clear) is not a second turn end.
-        assertTrue(tracker.update(listOf(agent("waiting", since = "2026-12-30T10:02:00-06:00", reason = "hook_turn_ended"))).post.isEmpty())
+        assertTrue(tracker.update(listOf(agent("waiting", since = "2026-12-30T10:01:00-06:00", reason = "hook_turn_ended"))).post.isEmpty())
+        // A /clear after it is not a second turn end.
+        assertTrue(tracker.update(listOf(agent("waiting", since = "2026-12-30T10:02:00-06:00", reason = "hook_session_start"))).post.isEmpty())
         tracker.update(listOf(agent("working", since = "2026-12-30T10:03:00-06:00", reason = "hook_running")))
         val second = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:04:00-06:00", reason = "hook_turn_ended")))
         assertEquals(listOf(AlertKind.WAITING), kinds(second))
@@ -173,19 +198,26 @@ class AgentAlertsTest {
     }
 
     @Test
-    fun aNewTerminalAlertsOnlyWhenItNeedsYou() {
+    fun aNewTerminalAlertsWhenItNeedsYouOrEndedATurn() {
         val tracker = trackerAfter()
-        val waiting = tracker.update(listOf(agent("waiting", reason = "hook_turn_ended", id = "new1")))
-        assertTrue(waiting.post.isEmpty())
-        assertTrue(waiting.clear.isEmpty())
-        val needs = tracker.update(
+        // A new agent waits at its prompt before anyone asked it anything.
+        val fresh = tracker.update(
             listOf(
-                agent("waiting", reason = "hook_turn_ended", id = "new1"),
-                agent("needs_you", reason = "hook_prompt", id = "new2"),
+                agent("waiting", reason = "hook_session_start", id = "new1"),
+                agent("waiting", reason = "quiet", id = "new2"),
             )
         )
-        assertEquals(listOf(AlertKind.NEEDS_YOU), kinds(needs))
-        assertEquals("new2", needs.post.single().session.id)
+        assertTrue(fresh.post.isEmpty())
+        assertTrue(fresh.clear.isEmpty())
+        val busy = tracker.update(
+            listOf(
+                agent("waiting", reason = "hook_session_start", id = "new1"),
+                agent("waiting", reason = "quiet", id = "new2"),
+                agent("needs_you", reason = "hook_prompt", id = "new3"),
+                agent("waiting", reason = "hook_turn_ended", id = "new4"),
+            )
+        )
+        assertEquals(listOf("new3" to AlertKind.NEEDS_YOU, "new4" to AlertKind.WAITING), busy.post.map { it.session.id to it.kind })
     }
 
     @Test
@@ -209,6 +241,42 @@ class AgentAlertsTest {
         val tracker = trackerAfter(agent("working"))
         tracker.reset()
         assertTrue(tracker.update(listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00"))).post.isEmpty())
+    }
+
+    @Test
+    fun aListingAskedOfTheOldPcIsDropped() {
+        val gate = AlertGate()
+        gate.update(gate.ticket(), listOf(agent("working", reason = "hook_running"))) {}
+        val ticket = gate.ticket()
+        gate.switchServer() // the PC changes while the listing is on its way
+        assertFalse(gate.isCurrent(ticket))
+        val dropped = gate.update(ticket, listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt"))) {
+            throw AssertionError("a listing of the old PC must not reach the alerts")
+        }
+        assertFalse(dropped)
+    }
+
+    @Test
+    fun theNewPcsFirstListingIsABaseline() {
+        val gate = AlertGate()
+        gate.update(gate.ticket(), listOf(agent("working", reason = "hook_running"))) {}
+        gate.switchServer()
+        var changes: AlertChanges? = null
+        val ticket = gate.ticket()
+        assertTrue(gate.isCurrent(ticket))
+        assertTrue(gate.update(ticket, listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt", id = "b1"))) { changes = it })
+        assertTrue(changes!!.post.isEmpty())
+        // ...which removes the old PC's alerts: their sessions are not in it.
+        assertEquals(setOf("b1"), changes!!.keepOnly!!.keys)
+    }
+
+    @Test
+    fun aListingOfTheSamePcReachesTheAlerts() {
+        val gate = AlertGate()
+        gate.update(gate.ticket(), listOf(agent("working", reason = "hook_running"))) {}
+        var changes: AlertChanges? = null
+        assertTrue(gate.update(gate.ticket(), listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt"))) { changes = it })
+        assertEquals(listOf(AlertKind.NEEDS_YOU), kinds(changes!!))
     }
 
     @Test
@@ -249,6 +317,7 @@ class AgentAlertsTest {
             text(AlertKind.STUCK, agent("stuck", reason = "no_progress", tool = "run_command")),
         )
         assertEquals("Finished its turn", text(AlertKind.WAITING, agent("waiting", reason = "hook_turn_ended")))
+        assertEquals("ready for a prompt", stateDetail(agent("waiting", reason = "hook_session_start")))
         assertEquals("Fixing the login", text(AlertKind.WAITING, agent("waiting", reason = "", summary = "Fixing the login")))
     }
 

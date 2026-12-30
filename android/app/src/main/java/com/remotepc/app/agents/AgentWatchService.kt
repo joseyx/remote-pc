@@ -30,7 +30,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -101,10 +100,8 @@ class AgentWatchService : Service() {
     private val refresh = Channel<Unit>(Channel.CONFLATED)
     // Ends the wait before a reconnect early: the network came back or the server changed.
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    // Counts the changes of PC: a listing or connection started before the last one is dropped,
-    // since it may come from the old PC.
-    private val serverGeneration = AtomicInteger(0)
-    private val tracker = AgentAlertTracker() // used only by the refresh loop
+    // The alert tracker, and which PC it watches: what was asked of a PC before a change is dropped.
+    private val alerts = AlertGate()
 
     private lateinit var config: AppConfig
     private lateinit var api: ApiClient
@@ -133,7 +130,7 @@ class AgentWatchService : Service() {
         when (intent?.action) {
             ACTION_TURN_OFF -> config.agentAlerts = false
             ACTION_RECONNECT -> {
-                serverGeneration.incrementAndGet()
+                alerts.switchServer()
                 socket?.cancel()
                 wake.trySend(Unit)
             }
@@ -173,13 +170,13 @@ class AgentWatchService : Service() {
     private suspend fun connectionLoop() {
         var backoff = MIN_BACKOFF_MS
         while (coroutineContext.isActive) {
-            val generation = serverGeneration.get()
+            val ticket = alerts.ticket()
             val opened = CompletableDeferred<Unit>()
             val closed = CompletableDeferred<String>()
             val ws = openEvents(opened, closed)
             socket = ws
             // The PC changed while this connection was opening: it may go to the old one.
-            if (serverGeneration.get() != generation) ws?.cancel()
+            if (!alerts.isCurrent(ticket)) ws?.cancel()
             val poller = scope.launch {
                 opened.await()
                 while (true) {
@@ -247,27 +244,21 @@ class AgentWatchService : Service() {
     }
 
     private suspend fun refreshLoop() {
-        var trackedGeneration = serverGeneration.get()
         for (signal in refresh) {
             delay(DEBOUNCE_MS)
             refresh.tryReceive() // a hint that came during the wait is covered by this fetch
-            val generation = serverGeneration.get()
-            if (generation != trackedGeneration) {
-                tracker.reset() // another PC: its first listing is the new baseline
-                trackedGeneration = generation
-            }
+            val ticket = alerts.ticket()
             val sessions = try {
                 api.listSessions()
             } catch (e: Exception) {
                 Log.w(TAG, "could not list the terminals", e)
                 continue
             }
-            // The PC changed while this listing was on its way: it may come from the old one.
-            if (serverGeneration.get() != generation) {
+            // Dropped when the PC changed while this listing was on its way: it may be the old one's.
+            if (!alerts.update(ticket, sessions) { notifier.apply(it) }) {
                 refresh.trySend(Unit)
                 continue
             }
-            notifier.apply(tracker.update(sessions))
             if (socket != null) setStatus(watchStatus(sessions))
         }
     }

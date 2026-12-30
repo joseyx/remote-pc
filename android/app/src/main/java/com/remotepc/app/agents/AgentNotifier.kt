@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -21,6 +22,8 @@ class AgentNotifier(private val context: Context) {
         // Alerts are tagged with their session ID, so each terminal has at most one at a time.
         private const val ALERT_NOTIFICATION_ID = 2
         private const val ALERT_GROUP = "orbit_agent_alerts"
+        // The alertEvent an alert announces, so a later watch can tell whether it still holds.
+        private const val EXTRA_EVENT = "com.remotepc.app.agents.EVENT"
 
         fun channelId(kind: AlertKind) = "agent_${kind.state}"
 
@@ -69,7 +72,8 @@ class AgentNotifier(private val context: Context) {
     fun apply(changes: AlertChanges) {
         changes.keepOnly?.let { keep ->
             context.getSystemService(NotificationManager::class.java)?.activeNotifications
-                ?.filter { it.id == ALERT_NOTIFICATION_ID && it.tag != null && it.tag !in keep }
+                ?.filter { it.id == ALERT_NOTIFICATION_ID && it.tag != null }
+                ?.filter { keep[it.tag] == null || keep[it.tag] != it.notification.extras.getString(EXTRA_EVENT) }
                 ?.forEach { manager.cancel(it.tag, ALERT_NOTIFICATION_ID) }
         }
         changes.clear.forEach { manager.cancel(it, ALERT_NOTIFICATION_ID) }
@@ -89,6 +93,7 @@ class AgentNotifier(private val context: Context) {
             .setContentIntent(openSessionIntent(alert.session.id, alert.session.name))
             .setAutoCancel(true)
             .setGroup(ALERT_GROUP)
+            .addExtras(Bundle().apply { putString(EXTRA_EVENT, alertEvent(alert.session)) })
             .setCategory(
                 if (alert.kind == AlertKind.NEEDS_YOU) NotificationCompat.CATEGORY_REMINDER
                 else NotificationCompat.CATEGORY_STATUS

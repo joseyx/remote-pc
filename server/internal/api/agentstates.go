@@ -114,6 +114,8 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 				UpdatedAt:     c.UpdatedAt,
 				// agy says at Stop whether background tasks it started still run.
 				Background: c.HookState == agentstate.HookTurnEnded && c.FullyIdle != nil && !*c.FullyIdle,
+				// Claude Code's SessionStart leaves its terminal at a fresh prompt, with no turn run.
+				SessionStart: c.HookState == agentstate.HookTurnEnded && c.SessionStarted,
 			}
 		}
 		if hasReport {

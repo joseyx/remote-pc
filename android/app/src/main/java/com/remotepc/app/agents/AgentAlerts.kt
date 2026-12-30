@@ -31,80 +31,106 @@ data class AlertChanges(
     val post: List<AgentAlert> = emptyList(),
     val clear: List<String> = emptyList(),
     /**
-     * Set by the first listing of a watch: every alert whose session is not in it is stale. Alerts
-     * posted before (by an earlier run of the service, or for another PC) hold only while their
-     * terminal is still there and in an alert state.
+     * Set by the first listing of a watch, as session ID to [alertEvent]. Alerts posted before (by an
+     * earlier run of the service, or for another PC) hold only while their terminal is still in the
+     * very event they announced: every other alert is stale.
      */
-    val keepOnly: Set<String>? = null,
+    val keepOnly: Map<String, String>? = null,
 )
+
+/** The event an alert announces: a state and since when. The same pair is the same event. */
+fun alertEvent(s: Session): String = "${s.agentState}@${s.stateSince}"
 
 class AgentAlertTracker {
     // The last listing's agent terminals by session ID; null until the first listing.
     private var seen: Map<String, Session>? = null
-    // Terminals whose current turn the hooks were seen running: only their turn end alerts.
-    private val turnRan = mutableSetOf<String>()
 
     /** Forgets every terminal, so the next listing only sets the baseline (for another server). */
     fun reset() {
         seen = null
-        turnRan.clear()
     }
 
     fun update(sessions: List<Session>): AlertChanges {
         val next = sessions.filter { it.agentState.isNotEmpty() }.associateBy { it.id }
         val prev = seen
         seen = next
-        turnRan.retainAll(next.keys)
         if (prev == null) {
-            // The states that were already there when the watch started are not news, but a turn
-            // that is running now alerts when it ends.
-            next.values.filter(::ranTurn).forEach { turnRan += it.id }
-            return AlertChanges(keepOnly = next.values.filter { it.agentState in ALERT_STATES }.map { it.id }.toSet())
+            // The states that were already there when the watch started are not news.
+            val keep = next.values.filter { it.agentState in ALERT_STATES }.associate { it.id to alertEvent(it) }
+            return AlertChanges(keepOnly = keep)
         }
 
         val post = mutableListOf<AgentAlert>()
         val clear = mutableListOf<String>()
         for ((id, now) in next) {
             val old = prev[id]
-            if (ranTurn(now)) turnRan += id
             // The same state since the same time is the same event: it was handled already.
-            if (old != null && old.agentState == now.agentState && old.stateSince == now.stateSince) continue
+            if (old != null && alertEvent(old) == alertEvent(now)) continue
             if (old != null) clear += id
-            val kind = alertKind(now, turnRan = id in turnRan)
-            // The turn is over, or you are on it: the next turn end needs a new turn.
-            if (now.agentState in TURN_OVER) turnRan -= id
-            kind?.let { post += AgentAlert(it, now) }
+            alertKind(old, now)?.let { post += AgentAlert(it, now) }
         }
         prev.keys.filterNot { it in next }.forEach { clear += it }
         return AlertChanges(post, clear)
     }
 }
 
-/**
- * The alert a terminal in state [now] deserves, if any. [turnRan]: the hooks were seen running the
- * turn that led here.
- */
-internal fun alertKind(now: Session, turnRan: Boolean): AlertKind? = when (now.agentState) {
+/** The alert a terminal deserves on moving from [old] (null for a new terminal) to [now], if any. */
+internal fun alertKind(old: Session?, now: Session): AlertKind? = when (now.agentState) {
     AlertKind.NEEDS_YOU.state -> AlertKind.NEEDS_YOU
     AlertKind.STUCK.state -> AlertKind.STUCK
     AlertKind.DONE.state -> AlertKind.DONE
-    // A turn that ended without a question. Only when the CLI's hooks saw the turn end, and saw it
-    // run first: a terminal without hooks counts as waiting at every pause in its output, and
-    // Claude Code's SessionStart (at startup, on resume and on /clear) also leaves its terminal
-    // waiting with hook_turn_ended. The daemon sends a hint for every hook event, so the phone
-    // sees a turn start; only one that ran entirely while the phone was offline goes unnoticed.
+    // A turn that ended without a question, as the CLI's hooks report it. A terminal without hooks
+    // counts as waiting at every pause in its output (reason quiet), and a session that started,
+    // resumed or cleared waits at a fresh prompt (hook_session_start): neither is a turn that ran.
+    // The turn may have run entirely between two listings. Not right after a prompt, though: the
+    // turn ended on your answer at the PC, so you are there already.
     AlertKind.WAITING.state ->
-        if (now.stateReason == "hook_turn_ended" && turnRan) AlertKind.WAITING else null
+        if (now.stateReason == "hook_turn_ended" && old?.agentState != AlertKind.NEEDS_YOU.state) AlertKind.WAITING
+        else null
     else -> null
 }
 
-/** Whether the hooks show a turn running: working or stuck on a hook signal, not on terminal output. */
-private fun ranTurn(s: Session): Boolean =
-    (s.agentState == "working" || s.agentState == "stuck") &&
-        (s.stateReason.startsWith("hook_") || s.stateReason == "no_progress")
-
 private val ALERT_STATES = AlertKind.entries.map { it.state }.toSet()
-private val TURN_OVER = setOf("needs_you", "done", "waiting", "offline")
+
+/**
+ * The alert tracker behind a lock, so a change of PC cannot slip between checking a listing and
+ * posting its alerts. A listing or connection asked of the old PC is dropped, and the new PC's
+ * first listing is a new baseline, which also removes the old PC's alerts.
+ */
+class AlertGate {
+    private val lock = Any()
+    private val tracker = AgentAlertTracker()
+    private var generation = 0
+    private var trackedGeneration = 0
+
+    /** The current PC, to hand back to [update] with the listing asked of it. */
+    fun ticket(): Int = synchronized(lock) { generation }
+
+    /** Whether [ticket] still names the current PC. */
+    fun isCurrent(ticket: Int): Boolean = synchronized(lock) { ticket == generation }
+
+    /** The PC changed: drop what was asked of the old one. Waits for alerts being posted. */
+    fun switchServer() {
+        synchronized(lock) { generation++ }
+    }
+
+    /**
+     * Feeds a listing asked of the PC at [ticket] to the tracker and hands the changes to [apply],
+     * or drops it and returns false when the PC changed since. [apply] runs under the lock: a change
+     * of PC waits until its alerts are posted, and the new PC's first listing then removes them.
+     */
+    fun update(ticket: Int, sessions: List<Session>, apply: (AlertChanges) -> Unit): Boolean {
+        synchronized(lock) {
+            if (ticket != generation) return false
+            if (trackedGeneration != generation) {
+                tracker.reset()
+                trackedGeneration = generation
+            }
+            apply(tracker.update(sessions))
+            return true
+        }
+    }
+}
 
 /** The notification title: the state, then the terminal, whose name carries its bubble. */
 fun alertTitle(alert: AgentAlert): String = "${alert.kind.label} · ${alert.session.name}"
@@ -133,6 +159,7 @@ fun stateDetail(s: Session): String = when (s.stateReason) {
     }
     "hook_running" -> "thinking"
     "hook_turn_ended" -> "finished its turn"
+    "hook_session_start" -> "ready for a prompt"
     "hook_background" -> "running a background task"
     "hook_error" -> if (s.stateDetail.isNotEmpty()) "error: ${s.stateDetail}" else "ended with an error"
     "report_done" -> "task done"

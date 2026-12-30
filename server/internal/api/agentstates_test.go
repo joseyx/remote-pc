@@ -211,6 +211,35 @@ func TestFillAgentStates_AgyBackgroundCommand(t *testing.T) {
 	}
 }
 
+// Claude Code's SessionStart (startup, resume, /clear) leaves its terminal waiting like a turn that
+// ended; the reason tells them apart, so the phone alerts only on a turn that ended.
+func TestFillAgentStates_ClaudeSessionStartIsNoTurnEnd(t *testing.T) {
+	s := &Server{agents: newAgentStore(10), reports: newAgentReportStore(10), agentTracker: agentstate.NewTracker()}
+	now := time.Now()
+	claude := agentTerm("claude-1", "b1", "claude", `C:\w\b1`, now.Add(-time.Hour))
+	quiet := now.Add(-time.Minute)
+	claude.LastOutputAt = &quiet
+	infos := []*session.SessionInfo{claude}
+	ev := func(name, source string, at time.Time) agenthook.Event {
+		return agenthook.Event{Agent: "claude", Event: name, Source: source, ConversationID: "c1", SessionID: "claude-1", At: at}
+	}
+	want := func(step, state, reason string) {
+		t.Helper()
+		s.fillAgentStates(infos, now, true)
+		if claude.AgentState != state || claude.StateReason != reason {
+			t.Fatalf("%s: want %s/%s, got %s/%s", step, state, reason, claude.AgentState, claude.StateReason)
+		}
+	}
+
+	s.agents.apply(ev("SessionStart", "startup", now.Add(-50*time.Second)), "b1")
+	want("started", agentstate.Waiting, agentstate.ReasonHookSessionStart)
+	s.agents.apply(ev("UserPromptSubmit", "", now.Add(-40*time.Second)), "b1")
+	s.agents.apply(ev("Stop", "", now.Add(-30*time.Second)), "b1")
+	want("turn ended", agentstate.Waiting, agentstate.ReasonHookTurnEnded)
+	s.agents.apply(ev("SessionStart", "clear", now.Add(-20*time.Second)), "b1")
+	want("/clear", agentstate.Waiting, agentstate.ReasonHookSessionStart)
+}
+
 func TestAgentStatesFingerprint(t *testing.T) {
 	a := &session.SessionInfo{ID: "a", AgentState: agentstate.Working, StateReason: agentstate.ReasonHookTool, AgentTool: "read_file"}
 	b := &session.SessionInfo{ID: "b"} // not an agent terminal

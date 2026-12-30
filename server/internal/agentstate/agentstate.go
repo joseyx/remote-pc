@@ -44,18 +44,19 @@ const (
 
 // Reasons name the signal that decided a state; the Cockpit words them for each card.
 const (
-	ReasonExited         = "exited"          // the terminal's process exited
-	ReasonHookRunning    = "hook_running"    // a turn is in progress, between tool calls
-	ReasonHookTool       = "hook_tool"       // a tool call is in progress (Result.Tool names it)
-	ReasonHookPrompt     = "hook_prompt"     // a tool call waits on the user: a permission prompt or a question (Result.Tool names it)
-	ReasonHookTurnEnded  = "hook_turn_ended" // the turn ended normally
-	ReasonHookError      = "hook_error"      // the turn ended with an error (Result.Detail holds it)
-	ReasonHookBackground = "hook_background" // the turn ended while a background task it started still runs
-	ReasonNoProgress     = "no_progress"     // a turn is in progress but no hook event came for StuckAfter
-	ReasonOutput         = "output"          // recent terminal output (no hook events)
-	ReasonQuiet          = "quiet"           // no recent terminal output (no hook events)
-	ReasonReportDone     = "report_done"     // the agent reported its task done (Result.Summary says what)
-	ReasonReportBlocked  = "report_blocked"  // the agent reported it needs the user (Result.Summary says why)
+	ReasonExited           = "exited"             // the terminal's process exited
+	ReasonHookRunning      = "hook_running"       // a turn is in progress, between tool calls
+	ReasonHookTool         = "hook_tool"          // a tool call is in progress (Result.Tool names it)
+	ReasonHookPrompt       = "hook_prompt"        // a tool call waits on the user: a permission prompt or a question (Result.Tool names it)
+	ReasonHookTurnEnded    = "hook_turn_ended"    // the turn ended normally
+	ReasonHookSessionStart = "hook_session_start" // the CLI started, resumed or cleared its session: it waits at a fresh prompt and no turn ran
+	ReasonHookError        = "hook_error"         // the turn ended with an error (Result.Detail holds it)
+	ReasonHookBackground   = "hook_background"    // the turn ended while a background task it started still runs
+	ReasonNoProgress       = "no_progress"        // a turn is in progress but no hook event came for StuckAfter
+	ReasonOutput           = "output"             // recent terminal output (no hook events)
+	ReasonQuiet            = "quiet"              // no recent terminal output (no hook events)
+	ReasonReportDone       = "report_done"        // the agent reported its task done (Result.Summary says what)
+	ReasonReportBlocked    = "report_blocked"     // the agent reported it needs the user (Result.Summary says why)
 )
 
 // Config holds the thresholds of the state model.
@@ -99,6 +100,10 @@ type Hook struct {
 	// is not waiting for the user. A command it started as a daemon, such as a dev server, does not
 	// count: agy reports the turn fully idle while that keeps running.
 	Background bool
+	// SessionStart is set when the turn counts as ended because the CLI started, resumed or cleared
+	// its session (Claude Code's SessionStart), not because a turn ran: the agent waits at a fresh
+	// prompt. The phone alerts when a turn ends, so it must tell the two apart.
+	SessionStart bool
 	// UpdatedAt is when the last hook event happened.
 	UpdatedAt time.Time
 }
@@ -166,7 +171,11 @@ func compute(sig Signals, rep *Report, now time.Time, cfg Config) Result {
 				}
 				return Result{State: Working, Reason: ReasonHookBackground, Since: since}
 			}
-			return Result{State: Waiting, Reason: ReasonHookTurnEnded, Since: h.UpdatedAt}
+			reason := ReasonHookTurnEnded
+			if h.SessionStart {
+				reason = ReasonHookSessionStart
+			}
+			return Result{State: Waiting, Reason: reason, Since: h.UpdatedAt}
 		}
 		state := h.State
 		if state == HookPrompt {
