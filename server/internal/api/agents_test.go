@@ -207,8 +207,8 @@ func TestAgentStore_FollowsAClaudeTurn(t *testing.T) {
 		t.Fatalf("an interrupted turn ends without an error: %+v", c)
 	}
 	c = send(agenthook.Event{Event: "SessionStart", Source: "clear"})
-	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "" || !c.SessionStarted {
-		t.Fatalf("/clear leaves a fresh prompt: %+v", c)
+	if c.HookState != agentstate.HookTurnEnded || c.TerminationReason != "" || !c.SessionStarted || !c.TurnStartedAt.IsZero() {
+		t.Fatalf("/clear leaves a fresh prompt, with no turn: %+v", c)
 	}
 	send(agenthook.Event{Event: "UserPromptSubmit"})
 	c = send(agenthook.Event{Event: "Stop"})

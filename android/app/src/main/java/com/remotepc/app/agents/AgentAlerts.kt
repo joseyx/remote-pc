@@ -93,43 +93,66 @@ internal fun alertKind(old: Session?, now: Session): AlertKind? = when (now.agen
 private val ALERT_STATES = AlertKind.entries.map { it.state }.toSet()
 
 /**
- * The alert tracker behind a lock, so a change of PC cannot slip between checking a listing and
- * posting its alerts. A listing or connection asked of the old PC is dropped, and the new PC's
- * first listing is a new baseline, which also removes the old PC's alerts.
+ * The alert tracker behind a lock, so that a change of PC, or turning the alerts off, cannot slip
+ * between checking a listing and posting its alerts. [watched] names the PC whose alerts to show,
+ * as the saved settings say it, or is null while the alerts are off. A listing asked of another PC,
+ * or before a [switchServer], is dropped; the first listing of a new PC is a new baseline.
  */
-class AlertGate {
+class AlertGate(private val watched: () -> String?) {
+    /** The PC a listing or connection was asked of. */
+    data class Ticket(val generation: Int, val server: String?)
+
     private val lock = Any()
     private val tracker = AgentAlertTracker()
     private var generation = 0
-    private var trackedGeneration = 0
+    private var closed = false
+    private var tracked: Ticket? = null
 
     /** The current PC, to hand back to [update] with the listing asked of it. */
-    fun ticket(): Int = synchronized(lock) { generation }
+    fun ticket(): Ticket = synchronized(lock) { Ticket(generation, watched()) }
 
-    /** Whether [ticket] still names the current PC. */
-    fun isCurrent(ticket: Int): Boolean = synchronized(lock) { ticket == generation }
+    /** Whether [ticket] still names the PC being watched. */
+    fun isCurrent(ticket: Ticket): Boolean = synchronized(lock) { currentLocked(ticket) }
 
-    /** The PC changed: drop what was asked of the old one. Waits for alerts being posted. */
-    fun switchServer() {
-        synchronized(lock) { generation++ }
+    /** Whether alerts are still on and the gate open: otherwise a dropped listing is not retried. */
+    val isWatching: Boolean get() = synchronized(lock) { !closed && watched() != null }
+
+    /**
+     * The PC changed: drop what was asked of the old one, and run [clearAlerts] to remove its alerts
+     * right away, without waiting for the new PC to answer. Both happen under the lock, so no alert
+     * of the old PC can be posted after them.
+     */
+    fun switchServer(clearAlerts: () -> Unit) {
+        synchronized(lock) {
+            generation++
+            clearAlerts()
+        }
+    }
+
+    /** The watch stops: no listing reaches the alerts any more. */
+    fun close() {
+        synchronized(lock) { closed = true }
     }
 
     /**
      * Feeds a listing asked of the PC at [ticket] to the tracker and hands the changes to [apply],
-     * or drops it and returns false when the PC changed since. [apply] runs under the lock: a change
-     * of PC waits until its alerts are posted, and the new PC's first listing then removes them.
+     * or drops it and returns false when the PC changed since, or the alerts went off. [apply] runs
+     * under the lock: a change of PC waits until its alerts are posted, then removes them.
      */
-    fun update(ticket: Int, sessions: List<Session>, apply: (AlertChanges) -> Unit): Boolean {
+    fun update(ticket: Ticket, sessions: List<Session>, apply: (AlertChanges) -> Unit): Boolean {
         synchronized(lock) {
-            if (ticket != generation) return false
-            if (trackedGeneration != generation) {
+            if (!currentLocked(ticket)) return false
+            if (tracked != ticket) {
                 tracker.reset()
-                trackedGeneration = generation
+                tracked = ticket
             }
             apply(tracker.update(sessions))
             return true
         }
     }
+
+    private fun currentLocked(ticket: Ticket): Boolean =
+        !closed && ticket.server != null && ticket == Ticket(generation, watched())
 }
 
 /** The notification title: the state, then the terminal, whose name carries its bubble. */

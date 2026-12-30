@@ -100,8 +100,11 @@ class AgentWatchService : Service() {
     private val refresh = Channel<Unit>(Channel.CONFLATED)
     // Ends the wait before a reconnect early: the network came back or the server changed.
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    // The alert tracker, and which PC it watches: what was asked of a PC before a change is dropped.
-    private val alerts = AlertGate()
+    // The alert tracker, and which PC it watches (as Settings saved it, while alerts are on): what
+    // was asked of another PC is dropped.
+    private val alerts = AlertGate {
+        if (config.agentAlerts) "${config.baseUrl}#${config.token.hashCode()}" else null
+    }
 
     private lateinit var config: AppConfig
     private lateinit var api: ApiClient
@@ -121,6 +124,7 @@ class AgentWatchService : Service() {
         notifier.createChannels()
         scope.launch { refreshLoop() }
         scope.launch { connectionLoop() }
+        scope.launch { safetyPoll() }
         watchNetwork()
     }
 
@@ -130,12 +134,13 @@ class AgentWatchService : Service() {
         when (intent?.action) {
             ACTION_TURN_OFF -> config.agentAlerts = false
             ACTION_RECONNECT -> {
-                alerts.switchServer()
+                alerts.switchServer { notifier.clearAlerts() } // the old PC's alerts open nothing now
                 socket?.cancel()
                 wake.trySend(Unit)
             }
         }
         if (!config.agentAlerts) {
+            alerts.close()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -143,6 +148,7 @@ class AgentWatchService : Service() {
     }
 
     override fun onDestroy() {
+        alerts.close() // a listing on its way when the alerts went off posts nothing
         networkCallback?.let { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) }
         scope.cancel()
         socket?.cancel()
@@ -177,18 +183,10 @@ class AgentWatchService : Service() {
             socket = ws
             // The PC changed while this connection was opening: it may go to the old one.
             if (!alerts.isCurrent(ticket)) ws?.cancel()
-            val poller = scope.launch {
-                opened.await()
-                while (true) {
-                    delay(SAFETY_POLL_MS)
-                    refresh.trySend(Unit)
-                }
-            }
             // Also when the service stops during the wait: onDestroy may have missed this socket.
             val why = try {
                 closed.await()
             } finally {
-                poller.cancel()
                 ws?.cancel()
                 socket = null
             }
@@ -243,6 +241,17 @@ class AgentWatchService : Service() {
         })
     }
 
+    /**
+     * A listing a minute, in case a hint is lost while reconnecting. Also while /ws/events cannot
+     * open: plain HTTP may still reach the PC.
+     */
+    private suspend fun safetyPoll() {
+        while (true) {
+            delay(SAFETY_POLL_MS)
+            refresh.trySend(Unit)
+        }
+    }
+
     private suspend fun refreshLoop() {
         for (signal in refresh) {
             delay(DEBOUNCE_MS)
@@ -254,9 +263,10 @@ class AgentWatchService : Service() {
                 Log.w(TAG, "could not list the terminals", e)
                 continue
             }
-            // Dropped when the PC changed while this listing was on its way: it may be the old one's.
+            // Dropped when the PC changed while this listing was on its way (it may be the old one's),
+            // or when the alerts went off.
             if (!alerts.update(ticket, sessions) { notifier.apply(it) }) {
-                refresh.trySend(Unit)
+                if (alerts.isWatching) refresh.trySend(Unit)
                 continue
             }
             if (socket != null) setStatus(watchStatus(sessions))

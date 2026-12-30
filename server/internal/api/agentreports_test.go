@@ -144,3 +144,35 @@ func TestFillAgentStates_UsesTheAgentsReport(t *testing.T) {
 		t.Fatal("the report of a terminal that is gone must be dropped")
 	}
 }
+
+// Resuming (or clearing) a Claude conversation that ended on a done report starts it afresh: the
+// report belongs to the turn before, so the terminal waits at its prompt instead of being done again.
+func TestFillAgentStates_ASessionStartDropsTheLastTurnsReport(t *testing.T) {
+	for _, source := range []string{"resume", "clear"} {
+		s := &Server{agents: newAgentStore(10), reports: newAgentReportStore(10), agentTracker: agentstate.NewTracker()}
+		now := time.Now()
+		claude := agentTerm("claude-1", "b1", "claude", `C:\w\b1`, now.Add(-time.Hour))
+		quiet := now.Add(-time.Minute)
+		claude.LastOutputAt = &quiet
+		infos := []*session.SessionInfo{claude}
+		ev := func(name string, at time.Time) agenthook.Event {
+			return agenthook.Event{Agent: "claude", Event: name, ConversationID: "c1", SessionID: "claude-1", At: at}
+		}
+
+		s.agents.apply(ev("UserPromptSubmit", now.Add(-5*time.Minute)), "b1")
+		s.reports.set("claude-1", agentstate.Report{State: agentstate.ReportDone, Summary: "listo", At: now.Add(-4 * time.Minute)})
+		s.agents.apply(ev("Stop", now.Add(-3*time.Minute)), "b1")
+		s.fillAgentStates(infos, now, true)
+		if claude.AgentState != agentstate.Done {
+			t.Fatalf("%s: the turn ended on a done report: want done, got %+v", source, claude)
+		}
+
+		started := ev("SessionStart", now.Add(-time.Minute))
+		started.Source = source
+		s.agents.apply(started, "b1")
+		s.fillAgentStates(infos, now, true)
+		if claude.AgentState != agentstate.Waiting || claude.StateReason != agentstate.ReasonHookSessionStart || claude.AgentSummary != "" {
+			t.Fatalf("%s: the session starts afresh: want waiting/%s, got %+v", source, agentstate.ReasonHookSessionStart, claude)
+		}
+	}
+}

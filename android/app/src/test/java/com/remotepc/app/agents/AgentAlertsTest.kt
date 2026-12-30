@@ -243,40 +243,83 @@ class AgentAlertsTest {
         assertTrue(tracker.update(listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00"))).post.isEmpty())
     }
 
+    // A gate that watches the PC in [server]; null while the alerts are off.
+    private class Pc(var server: String? = "pc-a") {
+        val gate = AlertGate { server }
+        fun feed(vararg sessions: Session): AlertChanges? {
+            var changes: AlertChanges? = null
+            return if (gate.update(gate.ticket(), sessions.toList()) { changes = it }) changes else null
+        }
+    }
+
+    private val prompt = agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt")
+
     @Test
     fun aListingAskedOfTheOldPcIsDropped() {
-        val gate = AlertGate()
-        gate.update(gate.ticket(), listOf(agent("working", reason = "hook_running"))) {}
-        val ticket = gate.ticket()
-        gate.switchServer() // the PC changes while the listing is on its way
-        assertFalse(gate.isCurrent(ticket))
-        val dropped = gate.update(ticket, listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt"))) {
+        val pc = Pc()
+        pc.feed(agent("working", reason = "hook_running"))
+        val ticket = pc.gate.ticket()
+        var cleared = false
+        pc.gate.switchServer { cleared = true } // the PC changes while the listing is on its way
+        assertTrue("the old PC's alerts go at once", cleared)
+        assertFalse(pc.gate.isCurrent(ticket))
+        val dropped = pc.gate.update(ticket, listOf(prompt)) {
             throw AssertionError("a listing of the old PC must not reach the alerts")
         }
         assertFalse(dropped)
+        assertTrue(pc.gate.isWatching)
+    }
+
+    @Test
+    fun aListingIsDroppedAsSoonAsSettingsSavesAnotherPc() {
+        // Settings saves the new PC before the service hears of it.
+        val pc = Pc()
+        pc.feed(agent("working", reason = "hook_running"))
+        val ticket = pc.gate.ticket()
+        pc.server = "pc-b"
+        assertFalse(pc.gate.update(ticket, listOf(prompt)) { throw AssertionError("the old PC's listing") })
+        // The new PC's first listing is a baseline, before the switch and after it.
+        val first = pc.feed(prompt.copy(id = "b1"))!!
+        assertTrue(first.post.isEmpty())
+        assertEquals(setOf("b1"), first.keepOnly!!.keys)
+        pc.gate.switchServer {}
+        assertTrue(pc.feed(prompt.copy(id = "b1"))!!.keepOnly != null)
     }
 
     @Test
     fun theNewPcsFirstListingIsABaseline() {
-        val gate = AlertGate()
-        gate.update(gate.ticket(), listOf(agent("working", reason = "hook_running"))) {}
-        gate.switchServer()
-        var changes: AlertChanges? = null
-        val ticket = gate.ticket()
-        assertTrue(gate.isCurrent(ticket))
-        assertTrue(gate.update(ticket, listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt", id = "b1"))) { changes = it })
-        assertTrue(changes!!.post.isEmpty())
+        val pc = Pc()
+        pc.feed(agent("working", reason = "hook_running"))
+        pc.gate.switchServer {}
+        val changes = pc.feed(prompt.copy(id = "b1"))!!
+        assertTrue(changes.post.isEmpty())
         // ...which removes the old PC's alerts: their sessions are not in it.
-        assertEquals(setOf("b1"), changes!!.keepOnly!!.keys)
+        assertEquals(setOf("b1"), changes.keepOnly!!.keys)
     }
 
     @Test
     fun aListingOfTheSamePcReachesTheAlerts() {
-        val gate = AlertGate()
-        gate.update(gate.ticket(), listOf(agent("working", reason = "hook_running"))) {}
-        var changes: AlertChanges? = null
-        assertTrue(gate.update(gate.ticket(), listOf(agent("needs_you", since = "2026-12-30T10:05:00-06:00", reason = "hook_prompt"))) { changes = it })
-        assertEquals(listOf(AlertKind.NEEDS_YOU), kinds(changes!!))
+        val pc = Pc()
+        pc.feed(agent("working", reason = "hook_running"))
+        assertEquals(listOf(AlertKind.NEEDS_YOU), kinds(pc.feed(prompt)!!))
+    }
+
+    @Test
+    fun nothingIsPostedOnceTheAlertsAreOff() {
+        val off = Pc()
+        off.feed(agent("working", reason = "hook_running"))
+        val ticket = off.gate.ticket()
+        off.server = null // the switch in Settings, or the Turn off action
+        assertFalse(off.gate.update(ticket, listOf(prompt)) { throw AssertionError("posted after turning off") })
+        assertFalse(off.gate.isWatching)
+
+        val stopped = Pc()
+        stopped.feed(agent("working", reason = "hook_running"))
+        val before = stopped.gate.ticket()
+        stopped.gate.close() // the service stops
+        assertFalse(stopped.gate.update(before, listOf(prompt)) { throw AssertionError("posted after the watch stopped") })
+        assertEquals(null, stopped.feed(prompt))
+        assertFalse(stopped.gate.isWatching)
     }
 
     @Test

@@ -67,6 +67,13 @@ class AgentNotifier(private val context: Context) {
         )
     }
 
+    /** Removes every agent alert, as when the watch moves to another PC. Keeps the ongoing one. */
+    fun clearAlerts() {
+        context.getSystemService(NotificationManager::class.java)?.activeNotifications
+            ?.filter { it.id == ALERT_NOTIFICATION_ID }
+            ?.forEach { manager.cancel(it.tag, ALERT_NOTIFICATION_ID) }
+    }
+
     /** Removes the stale alerts, then posts the new ones. */
     @SuppressLint("MissingPermission") // checked by notificationsAllowed
     fun apply(changes: AlertChanges) {

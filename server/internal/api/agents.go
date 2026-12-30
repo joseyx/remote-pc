@@ -103,7 +103,8 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 			// Claude Code starts (or resumes, or clears) at its prompt, waiting for the user. A
 			// compaction can happen mid-turn, so it changes nothing.
 			c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle, c.LastError = agentstate.HookTurnEnded, "", "", nil, ""
-			c.SessionStarted = true
+			// No turn yet: a report of the turn before (a resumed conversation's done) is stale.
+			c.SessionStarted, c.TurnStartedAt = true, time.Time{}
 		}
 	case "PreInvocation", "UserPromptSubmit":
 		c.HookState, c.PendingTool, c.TerminationReason, c.FullyIdle = agentstate.HookRunning, "", "", nil
