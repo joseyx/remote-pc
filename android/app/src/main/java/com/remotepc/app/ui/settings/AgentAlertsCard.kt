@@ -61,6 +61,12 @@ fun AgentAlertsCard(config: AppConfig, beforeEnable: () -> Unit) {
     var canNotify by remember { mutableStateOf(AgentNotifier.notificationsAllowed(context)) }
     var unrestricted by remember { mutableStateOf(ignoresBatteryOptimizations(context)) }
 
+    // The "Turn off" action of the watch's notification changes the setting while this shows.
+    DisposableEffect(config) {
+        val stopWatching = config.watchAgentAlerts { enabled = it }
+        onDispose { stopWatching() }
+    }
+
     // Read both again when the user comes back from a system dialog or settings page.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

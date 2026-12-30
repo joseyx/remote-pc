@@ -30,7 +30,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -101,9 +101,9 @@ class AgentWatchService : Service() {
     private val refresh = Channel<Unit>(Channel.CONFLATED)
     // Ends the wait before a reconnect early: the network came back or the server changed.
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val resetTracker = AtomicBoolean(false)
-    // Set when the server changed, so a connection opened just before then is dropped too.
-    private val reconnectRequested = AtomicBoolean(false)
+    // Counts the changes of PC: a listing or connection started before the last one is dropped,
+    // since it may come from the old PC.
+    private val serverGeneration = AtomicInteger(0)
     private val tracker = AgentAlertTracker() // used only by the refresh loop
 
     private lateinit var config: AppConfig
@@ -133,8 +133,7 @@ class AgentWatchService : Service() {
         when (intent?.action) {
             ACTION_TURN_OFF -> config.agentAlerts = false
             ACTION_RECONNECT -> {
-                resetTracker.set(true)
-                reconnectRequested.set(true)
+                serverGeneration.incrementAndGet()
                 socket?.cancel()
                 wake.trySend(Unit)
             }
@@ -174,13 +173,13 @@ class AgentWatchService : Service() {
     private suspend fun connectionLoop() {
         var backoff = MIN_BACKOFF_MS
         while (coroutineContext.isActive) {
-            reconnectRequested.set(false)
+            val generation = serverGeneration.get()
             val opened = CompletableDeferred<Unit>()
             val closed = CompletableDeferred<String>()
             val ws = openEvents(opened, closed)
             socket = ws
-            // The server changed while this one was opening: its address may be the old one.
-            if (reconnectRequested.get()) ws?.cancel()
+            // The PC changed while this connection was opening: it may go to the old one.
+            if (serverGeneration.get() != generation) ws?.cancel()
             val poller = scope.launch {
                 opened.await()
                 while (true) {
@@ -188,10 +187,14 @@ class AgentWatchService : Service() {
                     refresh.trySend(Unit)
                 }
             }
-            val why = closed.await()
-            poller.cancel()
-            ws?.cancel()
-            socket = null
+            // Also when the service stops during the wait: onDestroy may have missed this socket.
+            val why = try {
+                closed.await()
+            } finally {
+                poller.cancel()
+                ws?.cancel()
+                socket = null
+            }
             if (opened.isCompleted) backoff = MIN_BACKOFF_MS
             setStatus(why)
             withTimeoutOrNull(backoff) { wake.receive() }
@@ -244,14 +247,24 @@ class AgentWatchService : Service() {
     }
 
     private suspend fun refreshLoop() {
+        var trackedGeneration = serverGeneration.get()
         for (signal in refresh) {
             delay(DEBOUNCE_MS)
             refresh.tryReceive() // a hint that came during the wait is covered by this fetch
-            if (resetTracker.getAndSet(false)) tracker.reset()
+            val generation = serverGeneration.get()
+            if (generation != trackedGeneration) {
+                tracker.reset() // another PC: its first listing is the new baseline
+                trackedGeneration = generation
+            }
             val sessions = try {
                 api.listSessions()
             } catch (e: Exception) {
                 Log.w(TAG, "could not list the terminals", e)
+                continue
+            }
+            // The PC changed while this listing was on its way: it may come from the old one.
+            if (serverGeneration.get() != generation) {
+                refresh.trySend(Unit)
                 continue
             }
             notifier.apply(tracker.update(sessions))

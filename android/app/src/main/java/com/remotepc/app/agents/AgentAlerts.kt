@@ -30,53 +30,81 @@ data class AgentAlert(val kind: AlertKind, val session: Session)
 data class AlertChanges(
     val post: List<AgentAlert> = emptyList(),
     val clear: List<String> = emptyList(),
+    /**
+     * Set by the first listing of a watch: every alert whose session is not in it is stale. Alerts
+     * posted before (by an earlier run of the service, or for another PC) hold only while their
+     * terminal is still there and in an alert state.
+     */
+    val keepOnly: Set<String>? = null,
 )
 
 class AgentAlertTracker {
     // The last listing's agent terminals by session ID; null until the first listing.
     private var seen: Map<String, Session>? = null
+    // Terminals whose current turn the hooks were seen running: only their turn end alerts.
+    private val turnRan = mutableSetOf<String>()
 
     /** Forgets every terminal, so the next listing only sets the baseline (for another server). */
     fun reset() {
         seen = null
+        turnRan.clear()
     }
 
     fun update(sessions: List<Session>): AlertChanges {
         val next = sessions.filter { it.agentState.isNotEmpty() }.associateBy { it.id }
         val prev = seen
         seen = next
-        // The states that were already there when the watch started are not news.
-        if (prev == null) return AlertChanges()
+        turnRan.retainAll(next.keys)
+        if (prev == null) {
+            // The states that were already there when the watch started are not news, but a turn
+            // that is running now alerts when it ends.
+            next.values.filter(::ranTurn).forEach { turnRan += it.id }
+            return AlertChanges(keepOnly = next.values.filter { it.agentState in ALERT_STATES }.map { it.id }.toSet())
+        }
 
         val post = mutableListOf<AgentAlert>()
         val clear = mutableListOf<String>()
         for ((id, now) in next) {
             val old = prev[id]
+            if (ranTurn(now)) turnRan += id
             // The same state since the same time is the same event: it was handled already.
             if (old != null && old.agentState == now.agentState && old.stateSince == now.stateSince) continue
             if (old != null) clear += id
-            alertKind(old, now)?.let { post += AgentAlert(it, now) }
+            val kind = alertKind(now, turnRan = id in turnRan)
+            // The turn is over, or you are on it: the next turn end needs a new turn.
+            if (now.agentState in TURN_OVER) turnRan -= id
+            kind?.let { post += AgentAlert(it, now) }
         }
         prev.keys.filterNot { it in next }.forEach { clear += it }
         return AlertChanges(post, clear)
     }
 }
 
-/** The alert a terminal deserves on moving from [old] (null for a new terminal) to [now], if any. */
-internal fun alertKind(old: Session?, now: Session): AlertKind? = when (now.agentState) {
+/**
+ * The alert a terminal in state [now] deserves, if any. [turnRan]: the hooks were seen running the
+ * turn that led here.
+ */
+internal fun alertKind(now: Session, turnRan: Boolean): AlertKind? = when (now.agentState) {
     AlertKind.NEEDS_YOU.state -> AlertKind.NEEDS_YOU
     AlertKind.STUCK.state -> AlertKind.STUCK
     AlertKind.DONE.state -> AlertKind.DONE
-    // A turn that ended without a question. Only when the CLI's hooks saw the turn end after the
-    // agent worked (or a whole turn ran between two listings): a terminal without hooks counts as
-    // waiting at every pause in its output, and a new agent waits at its prompt before anyone has
-    // asked it anything.
+    // A turn that ended without a question. Only when the CLI's hooks saw the turn end, and saw it
+    // run first: a terminal without hooks counts as waiting at every pause in its output, and
+    // Claude Code's SessionStart (at startup, on resume and on /clear) also leaves its terminal
+    // waiting with hook_turn_ended. The daemon sends a hint for every hook event, so the phone
+    // sees a turn start; only one that ran entirely while the phone was offline goes unnoticed.
     AlertKind.WAITING.state ->
-        if (now.stateReason == "hook_turn_ended" && old?.agentState in TURN_STATES) AlertKind.WAITING else null
+        if (now.stateReason == "hook_turn_ended" && turnRan) AlertKind.WAITING else null
     else -> null
 }
 
-private val TURN_STATES = setOf("working", "stuck", "waiting")
+/** Whether the hooks show a turn running: working or stuck on a hook signal, not on terminal output. */
+private fun ranTurn(s: Session): Boolean =
+    (s.agentState == "working" || s.agentState == "stuck") &&
+        (s.stateReason.startsWith("hook_") || s.stateReason == "no_progress")
+
+private val ALERT_STATES = AlertKind.entries.map { it.state }.toSet()
+private val TURN_OVER = setOf("needs_you", "done", "waiting", "offline")
 
 /** The notification title: the state, then the terminal, whose name carries its bubble. */
 fun alertTitle(alert: AgentAlert): String = "${alert.kind.label} · ${alert.session.name}"

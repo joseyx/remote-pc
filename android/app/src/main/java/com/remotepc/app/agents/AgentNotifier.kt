@@ -2,6 +2,7 @@ package com.remotepc.app.agents
 
 import android.annotation.SuppressLint
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -66,6 +67,11 @@ class AgentNotifier(private val context: Context) {
     /** Removes the stale alerts, then posts the new ones. */
     @SuppressLint("MissingPermission") // checked by notificationsAllowed
     fun apply(changes: AlertChanges) {
+        changes.keepOnly?.let { keep ->
+            context.getSystemService(NotificationManager::class.java)?.activeNotifications
+                ?.filter { it.id == ALERT_NOTIFICATION_ID && it.tag != null && it.tag !in keep }
+                ?.forEach { manager.cancel(it.tag, ALERT_NOTIFICATION_ID) }
+        }
         changes.clear.forEach { manager.cancel(it, ALERT_NOTIFICATION_ID) }
         if (changes.post.isEmpty() || !notificationsAllowed(context)) return
         for (alert in changes.post) {

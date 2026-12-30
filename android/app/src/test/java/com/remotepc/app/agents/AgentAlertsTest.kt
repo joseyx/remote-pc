@@ -39,6 +39,21 @@ class AgentAlertsTest {
     }
 
     @Test
+    fun firstListingKeepsOnlyTheAlertsThatStillHold() {
+        // Alerts from an earlier watch, or from another PC, go unless their terminal still waits on you.
+        val changes = AgentAlertTracker().update(
+            listOf(
+                agent("needs_you", reason = "hook_prompt", id = "s1"),
+                agent("working", reason = "hook_tool", id = "s2"),
+                agent("waiting", reason = "hook_turn_ended", id = "s3"),
+                shell(),
+            )
+        )
+        assertEquals(setOf("s1", "s3"), changes.keepOnly)
+        assertEquals(null, AgentAlertTracker().also { it.update(emptyList()) }.update(emptyList()).keepOnly)
+    }
+
+    @Test
     fun enteringNeedsYouStuckOrDoneAlerts() {
         for ((state, kind) in listOf(
             "needs_you" to AlertKind.NEEDS_YOU,
@@ -86,10 +101,48 @@ class AgentAlertsTest {
     }
 
     @Test
-    fun aWholeTurnBetweenTwoListingsAlertsWaiting() {
-        val tracker = trackerAfter(agent("waiting", since = "2026-12-30T10:00:00-06:00", reason = "hook_turn_ended"))
-        val changes = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:03:00-06:00", reason = "hook_turn_ended")))
+    fun aTurnRunningWhenTheWatchStartsAlertsWhenItEnds() {
+        val tracker = trackerAfter(agent("working", reason = "hook_tool", tool = "run_command"))
+        val changes = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:07:00-06:00", reason = "hook_turn_ended")))
         assertEquals(listOf(AlertKind.WAITING), kinds(changes))
+    }
+
+    @Test
+    fun claudeStartingOrClearingIsQuiet() {
+        // Claude Code's SessionStart (startup, resume, /clear) also leaves it waiting with
+        // hook_turn_ended. Its banner counts as output-only work, which is not a turn.
+        val starting = trackerAfter(agent("working", reason = "output", role = "claude"))
+        val started = starting.update(
+            listOf(agent("waiting", since = "2026-12-30T10:00:05-06:00", reason = "hook_turn_ended", role = "claude"))
+        )
+        assertTrue(started.post.isEmpty())
+
+        val clearing = trackerAfter(agent("waiting", since = "2026-12-30T10:00:00-06:00", reason = "hook_turn_ended", role = "claude"))
+        val cleared = clearing.update(
+            listOf(agent("waiting", since = "2026-12-30T10:03:00-06:00", reason = "hook_turn_ended", role = "claude"))
+        )
+        assertTrue(cleared.post.isEmpty())
+        assertEquals(listOf("s1"), cleared.clear)
+    }
+
+    @Test
+    fun eachTurnAlertsOnce() {
+        val tracker = trackerAfter(agent("working", reason = "hook_running"))
+        assertEquals(1, tracker.update(listOf(agent("waiting", since = "2026-12-30T10:01:00-06:00", reason = "hook_turn_ended"))).post.size)
+        // A SessionStart after it (a /clear) is not a second turn end.
+        assertTrue(tracker.update(listOf(agent("waiting", since = "2026-12-30T10:02:00-06:00", reason = "hook_turn_ended"))).post.isEmpty())
+        tracker.update(listOf(agent("working", since = "2026-12-30T10:03:00-06:00", reason = "hook_running")))
+        val second = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:04:00-06:00", reason = "hook_turn_ended")))
+        assertEquals(listOf(AlertKind.WAITING), kinds(second))
+    }
+
+    @Test
+    fun aNewTurnAfterDoneAlertsWhenItEnds() {
+        val tracker = trackerAfter(agent("working", reason = "hook_running"))
+        assertEquals(listOf(AlertKind.DONE), kinds(tracker.update(listOf(agent("done", since = "2026-12-30T10:01:00-06:00", reason = "report_done")))))
+        tracker.update(listOf(agent("working", since = "2026-12-30T10:02:00-06:00", reason = "hook_running")))
+        val ended = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:03:00-06:00", reason = "hook_turn_ended")))
+        assertEquals(listOf(AlertKind.WAITING), kinds(ended))
     }
 
     @Test
@@ -104,10 +157,19 @@ class AgentAlertsTest {
     @Test
     fun waitingAfterYouAnsweredIsQuiet() {
         // The prompt was answered at the PC and the turn ended: you were already there.
-        val tracker = trackerAfter(agent("needs_you", reason = "hook_prompt"))
+        val tracker = trackerAfter(agent("working", reason = "hook_tool"))
+        tracker.update(listOf(agent("needs_you", since = "2026-12-30T10:01:00-06:00", reason = "hook_prompt")))
         val changes = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:02:00-06:00", reason = "hook_turn_ended")))
         assertTrue(changes.post.isEmpty())
         assertEquals(listOf("s1"), changes.clear)
+    }
+
+    @Test
+    fun workAfterYouAnsweredAlertsWhenItEnds() {
+        val tracker = trackerAfter(agent("needs_you", reason = "hook_prompt"))
+        tracker.update(listOf(agent("working", since = "2026-12-30T10:02:00-06:00", reason = "hook_running")))
+        val changes = tracker.update(listOf(agent("waiting", since = "2026-12-30T10:05:00-06:00", reason = "hook_turn_ended")))
+        assertEquals(listOf(AlertKind.WAITING), kinds(changes))
     }
 
     @Test

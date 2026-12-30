@@ -21,12 +21,29 @@ class AppConfig(context: Context) {
 
     // Agent alerts: a foreground service watches the PC and notifies when an agent needs you.
     var agentAlerts: Boolean
-        get() = prefs.getBoolean("agent_alerts", false)
-        set(value) = prefs.edit().putBoolean("agent_alerts", value).apply()
+        get() = prefs.getBoolean(KEY_AGENT_ALERTS, false)
+        set(value) = prefs.edit().putBoolean(KEY_AGENT_ALERTS, value).apply()
+
+    /**
+     * Calls [onChange] on the main thread whenever agentAlerts changes, also from the watch service
+     * (its "Turn off" action). Returns the call that stops listening.
+     */
+    fun watchAgentAlerts(onChange: (Boolean) -> Unit): () -> Unit {
+        // SharedPreferences holds its listeners weakly: the returned call keeps this one alive.
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_AGENT_ALERTS) onChange(agentAlerts)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     val baseUrl: String
         get() = "http://$host:$port"
 
     val wsUrl: String
         get() = "ws://$host:$port"
+
+    private companion object {
+        const val KEY_AGENT_ALERTS = "agent_alerts"
+    }
 }
