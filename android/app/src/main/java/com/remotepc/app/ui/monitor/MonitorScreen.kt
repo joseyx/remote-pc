@@ -133,7 +133,7 @@ fun MonitorScreen(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "v${serverInfo?.version?.ifBlank { "1.15.0" } ?: "1.15.0"}",
+                                text = "v${serverInfo?.version?.ifBlank { "2.0.0-alpha.1" } ?: "2.0.0-alpha.1"}",
                                 color = TerminalAccent,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,

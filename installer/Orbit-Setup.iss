@@ -3,7 +3,7 @@
 
 #define MyAppName "Orbit"
 #ifndef MyAppVersion
-#define MyAppVersion "1.15.0"
+#define MyAppVersion "2.0.0-alpha.1"
 #endif
 ; VersionInfoVersion takes only numbers (a.b.c.d): a pre-release such as 2.0.0-alpha.1 stamps 2.0.0
 #define MyAppFileVersion Pos("-", MyAppVersion) > 0 ? Copy(MyAppVersion, 1, Pos("-", MyAppVersion) - 1) : MyAppVersion
