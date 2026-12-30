@@ -92,6 +92,9 @@ class AgentWatchService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wsClient = OkHttpClient.Builder()
+        // Bounds the opening only (a PC that takes the connection but never answers the upgrade):
+        // OkHttp lifts the call timeout once a WebSocket is open.
+        .callTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
@@ -140,7 +143,7 @@ class AgentWatchService : Service() {
             }
         }
         if (!config.agentAlerts) {
-            alerts.close()
+            alerts.close { notifier.clearAlerts() }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -148,7 +151,9 @@ class AgentWatchService : Service() {
     }
 
     override fun onDestroy() {
-        alerts.close() // a listing on its way when the alerts went off posts nothing
+        // A listing on its way posts nothing now. Alerts turned off take their alerts with them;
+        // when Android stops the watch instead, it restarts it and they still hold.
+        alerts.close { if (!config.agentAlerts) notifier.clearAlerts() }
         networkCallback?.let { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) }
         scope.cancel()
         socket?.cancel()

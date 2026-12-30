@@ -129,9 +129,16 @@ class AlertGate(private val watched: () -> String?) {
         }
     }
 
-    /** The watch stops: no listing reaches the alerts any more. */
-    fun close() {
-        synchronized(lock) { closed = true }
+    /**
+     * The watch stops: no listing reaches the alerts any more. [clearAlerts] runs under the lock, so
+     * it waits for alerts being posted and removes them too: with the alerts turned off, nothing
+     * would keep them up to date.
+     */
+    fun close(clearAlerts: () -> Unit = {}) {
+        synchronized(lock) {
+            closed = true
+            clearAlerts()
+        }
     }
 
     /**

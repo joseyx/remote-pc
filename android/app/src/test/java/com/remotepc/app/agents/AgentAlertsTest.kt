@@ -323,6 +323,36 @@ class AgentAlertsTest {
     }
 
     @Test
+    fun turningOffWaitsForAnAlertBeingPostedAndRemovesIt() {
+        // The alerts go off while a listing that passed its check is posting.
+        val pc = Pc()
+        pc.feed(agent("working", reason = "hook_running"))
+        val ticket = pc.gate.ticket()
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val posting = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val poster = Thread {
+            pc.gate.update(ticket, listOf(prompt)) {
+                events += "post"
+                posting.countDown()
+                release.await()
+            }
+        }.apply { start() }
+        posting.await()
+        pc.server = null
+        val closer = Thread { pc.gate.close { events += "clear" } }.apply { start() }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (closer.state != Thread.State.BLOCKED && closer.isAlive && System.currentTimeMillis() < deadline) Thread.yield()
+        assertEquals("turning off waits for the post", Thread.State.BLOCKED, closer.state)
+        assertEquals(listOf("post"), events.toList())
+        release.countDown()
+        poster.join(5_000)
+        closer.join(5_000)
+        assertEquals(listOf("post", "clear"), events.toList())
+        assertFalse(pc.gate.isWatching)
+    }
+
+    @Test
     fun titleNamesTheStateAndTheTerminal() {
         val alert = AgentAlert(AlertKind.NEEDS_YOU, agent("needs_you"))
         assertEquals("Needs you · Antigravity (brif-fix)", alertTitle(alert))
