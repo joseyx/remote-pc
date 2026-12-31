@@ -248,10 +248,14 @@ func TestAgentStatesFingerprint(t *testing.T) {
 	if agentStatesFingerprint([]*session.SessionInfo{a, b}) == before {
 		t.Fatal("a new tool must change the fingerprint")
 	}
+	a.AgentTool, a.AgentDialog = "read_file", agentstate.DialogQuestion
+	if agentStatesFingerprint([]*session.SessionInfo{a, b}) == before {
+		t.Fatal("a new dialog must change the fingerprint")
+	}
 	since := time.Now()
-	a.AgentTool, a.StateSince = "read_file", &since
+	a.AgentDialog, a.StateSince = "", &since
 	if agentStatesFingerprint([]*session.SessionInfo{a, b}) != before {
-		t.Fatal("only state, reason and tool count; since does not")
+		t.Fatal("only state, reason, tool, dialog and summary count; since does not")
 	}
 }
 

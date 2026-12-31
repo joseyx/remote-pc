@@ -8,7 +8,7 @@ import kotlinx.serialization.json.jsonPrimitive
 // Agent alerts (Orbit 2.0): what the phone tells you about your agents.
 //
 // The daemon computes the state of every agent terminal and serves it with the terminal list
-// (agentState, stateSince, stateReason, agentTool, stateDetail, agentSummary); see
+// (agentState, stateSince, stateReason, agentTool, agentDialog, stateDetail, agentSummary); see
 // docs/orbit-2.0/README.md#agent-state-model. AgentAlertTracker compares each listing with the one
 // before and says which terminals deserve a notification and which notifications no longer hold.
 // Nothing in this file touches Android, so it is unit tested on the JVM.
@@ -179,11 +179,11 @@ fun alertText(alert: AgentAlert): String {
 /** What the agent is doing, in a few words, from the signal behind its state (as the Cockpit says it). */
 fun stateDetail(s: Session): String = when (s.stateReason) {
     "hook_tool" -> if (s.agentTool.isNotEmpty()) "using ${s.agentTool}" else "using a tool"
-    "hook_prompt" -> when (s.agentTool) {
-        // agy's ask_question and Claude Code's AskUserQuestion are questions, not permissions.
-        "ask_question", "AskUserQuestion" -> "asked you a question"
-        "ExitPlanMode" -> "wants you to approve its plan"
-        "" -> "is waiting for your answer"
+    "hook_prompt" -> when {
+        // The daemon tells questions (a question tool, an MCP server asking) from permissions.
+        s.agentDialog == "question" -> "asked you a question"
+        s.agentTool == "ExitPlanMode" -> "wants you to approve its plan"
+        s.agentTool.isEmpty() -> "is waiting for your answer"
         else -> "asks permission for ${s.agentTool}"
     }
     "hook_running" -> "thinking"

@@ -3,7 +3,9 @@ package session
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // drawPTY repaints on every Resize as ConPTY does, drawing a row as wide as the new size, and
@@ -92,5 +94,65 @@ func TestScreen_RestoredTerminalShowsItsHistory(t *testing.T) {
 	empty.seedScreen()
 	if lines := empty.ScreenLines(); lines != nil {
 		t.Errorf("a terminal with no history has screen %q, want nil", lines)
+	}
+}
+
+// slowResizePTY holds its first Resize until released, as a busy ConPTY can, and records the sizes
+// it ends up applying, in order.
+type slowResizePTY struct {
+	*repaintPTY
+	entered, release chan struct{}
+	mu               sync.Mutex
+	calls            int
+	applied          []string
+}
+
+func (p *slowResizePTY) Resize(cols, rows uint16) error {
+	p.mu.Lock()
+	p.calls++
+	first := p.calls == 1
+	p.mu.Unlock()
+	if first {
+		close(p.entered)
+		<-p.release
+	}
+	p.mu.Lock()
+	p.applied = append(p.applied, fmt.Sprintf("%dx%d", cols, rows))
+	p.mu.Unlock()
+	return nil
+}
+
+// Two clients resizing one terminal at once must leave the screen and the PTY at the same size,
+// the size of whichever call came last, even when the first is still inside the PTY call.
+func TestScreen_ConcurrentResizesLeaveTheScreenAtThePTYsSize(t *testing.T) {
+	seen := make(chan []byte, 16)
+	p := &slowResizePTY{repaintPTY: newRepaintPTY(), entered: make(chan struct{}), release: make(chan struct{})}
+	s := &Session{ID: "screen-2", IsRunning: true, Cols: 90, Rows: 25, pty: p,
+		buffer: newRingBuffer(64 * 1024), listeners: map[chan []byte]struct{}{seen: {}}}
+	go s.readLoop()
+	t.Cleanup(func() { _ = p.Close() })
+	p.out <- []byte("prompt> ")
+	waitChunk(t, seen, "prompt")
+
+	errs := make(chan error, 2)
+	go func() { errs <- s.Resize(100, 30) }()
+	<-p.entered
+	go func() { errs <- s.Resize(140, 40) }()
+	time.Sleep(50 * time.Millisecond) // time for the second call to run ahead, if it can
+	close(p.release)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p.mu.Lock()
+	applied := p.applied
+	p.mu.Unlock()
+	s.screenMu.Lock()
+	cols, rows := s.screen.Size()
+	s.screenMu.Unlock()
+	if screen := fmt.Sprintf("%dx%d", cols, rows); len(applied) != 2 || applied[1] != screen || screen != "140x40" {
+		t.Errorf("the PTY was sized %v and the screen ended %s; want both last at the second call's 140x40", applied, screen)
 	}
 }

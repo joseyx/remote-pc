@@ -40,13 +40,6 @@ var rank = map[string]int{
 // TailLines is how many lines of its screen an item without a dialog carries.
 const TailLines = 8
 
-// questionTools are the tools with which each agent CLI asks the user a question rather than for
-// a permission (the Cockpit's cards word them the same way).
-var questionTools = map[string]bool{
-	"AskUserQuestion": true, // Claude Code
-	"ask_question":    true, // Antigravity CLI
-}
-
 // Item is one entry of the inbox.
 type Item struct {
 	Kind string `json:"kind"`
@@ -82,6 +75,7 @@ type Terminal struct {
 	BubbleID, BubbleName   string
 	Workspace, Agent       string
 	State, Reason, Tool    string
+	Dialog                 string // agentstate.DialogPermission or DialogQuestion, at a prompt
 	Summary, Detail        string
 	Since                  time.Time
 	Screen                 []string // the lines the terminal shows
@@ -110,8 +104,8 @@ func FromTerminal(t Terminal) (Item, bool) {
 	kind := KindFinished // done, or its turn ended
 	switch t.State {
 	case agentstate.NeedsYou:
-		kind = KindQuestion
-		if t.Reason == agentstate.ReasonHookPrompt && !questionTools[t.Tool] {
+		kind = KindQuestion // a prompt that is a question, a report that it is blocked, an error
+		if t.Reason == agentstate.ReasonHookPrompt && t.Dialog == agentstate.DialogPermission {
 			kind = KindPermission
 		}
 	case agentstate.Stuck:

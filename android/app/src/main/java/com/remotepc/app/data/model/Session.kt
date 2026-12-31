@@ -20,6 +20,7 @@ data class Session(
     val stateSince: String = "",
     val stateReason: String = "",
     val agentTool: String = "",
+    val agentDialog: String = "", // at a prompt: "permission" or "question"
     val stateDetail: String = "",
     val agentSummary: String = ""
 )

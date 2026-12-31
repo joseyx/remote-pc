@@ -138,33 +138,59 @@ func TestTail_LeavesOutTheInputBoxAndStatus(t *testing.T) {
 	}
 }
 
+// Only an input box at the bottom is cut: a rule and a quote in the output are output.
+func TestTail_KeepsOutputThatLooksLikeAnInputBox(t *testing.T) {
+	rule := strings.Repeat("─", 40)
+	cases := []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"a quote after a rule", []string{"antes", "--------------------", "> cita", "resultado final", ""}, []string{"antes", "> cita", "resultado final"}},
+		{"a quote between rules, far from the bottom", []string{"a", rule, "> cita", rule, "1", "2", "3", "4", "5", ""}, []string{"a", "> cita", "1", "2", "3", "4", "5"}},
+		{"a box that is not closed", []string{"a", rule, "> escribe", ""}, []string{"a", "> escribe"}},
+		{"the box, with its status lines", []string{"a", rule, "> escribe", rule, "  estado", "  ⏵⏵ auto mode on", "", ""}, []string{"a"}},
+		{"the box, input wrapped to more lines", []string{"a", rule, "> una línea", "  y otra", rule, "  estado"}, []string{"a"}},
+		{"the box, under a quote between rules", []string{"a", rule, "> cita", rule, "b", rule, "❯ ", rule, "  estado"}, []string{"a", "> cita", "b"}},
+		{"two rules with no prompt between", []string{"a", rule, "texto", rule, ""}, []string{"a", "texto"}},
+		{"a quote between rules, then text and a rule", []string{"a", rule, "> cita", rule, "b", rule, ""}, []string{"a", "> cita", "b"}},
+	}
+	for _, c := range cases {
+		if got := Tail(c.lines, 10); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: Tail = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestFromTerminal_KindsByState(t *testing.T) {
 	since := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
 	permission := screenOf(t, "claude-prompts.bin", 120, 34, claudeAtPermission)
 	question := screenOf(t, "claude-prompts.bin", 120, 34, 0)
 	cases := []struct {
 		name, state, reason, tool string
+		dialog                    string // agentstate's, at a prompt
 		screen                    []string
 		kind                      string // "" when it stays out of the inbox
 		withPrompt                bool
 	}{
-		{"claude permission", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "Bash", permission, KindPermission, true},
-		{"claude question", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "AskUserQuestion", question, KindQuestion, true},
-		{"agy question", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "ask_question", nil, KindQuestion, false},
-		{"agy prompt read from silence", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "run_command", screenOf(t, "agy-permission.bin", 120, 32, 0), KindPermission, true},
-		{"prompt not drawn yet", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "Bash", nil, KindPermission, false},
-		{"blocked report", agentstate.NeedsYou, agentstate.ReasonReportBlocked, "", question, KindQuestion, false},
-		{"turn error", agentstate.NeedsYou, agentstate.ReasonHookError, "", nil, KindQuestion, false},
-		{"done report", agentstate.Done, agentstate.ReasonReportDone, "", nil, KindFinished, false},
-		{"turn ended", agentstate.Waiting, agentstate.ReasonHookTurnEnded, "", nil, KindFinished, false},
-		{"stuck", agentstate.Stuck, agentstate.ReasonNoProgress, "", nil, KindStuck, false},
-		{"fresh session", agentstate.Waiting, agentstate.ReasonHookSessionStart, "", nil, "", false},
-		{"pause without hooks", agentstate.Waiting, agentstate.ReasonQuiet, "", nil, "", false},
-		{"working", agentstate.Working, agentstate.ReasonHookTool, "Bash", nil, "", false},
-		{"offline", agentstate.Offline, agentstate.ReasonExited, "", nil, "", false},
+		{"claude permission", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "Bash", agentstate.DialogPermission, permission, KindPermission, true},
+		{"claude question", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "AskUserQuestion", agentstate.DialogQuestion, question, KindQuestion, true},
+		{"agy question", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "ask_question", agentstate.DialogQuestion, nil, KindQuestion, false},
+		{"MCP server question, no tool", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "", agentstate.DialogQuestion, nil, KindQuestion, false},
+		{"agy prompt read from silence", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "run_command", agentstate.DialogPermission, screenOf(t, "agy-permission.bin", 120, 32, 0), KindPermission, true},
+		{"prompt not drawn yet", agentstate.NeedsYou, agentstate.ReasonHookPrompt, "Bash", agentstate.DialogPermission, nil, KindPermission, false},
+		{"blocked report", agentstate.NeedsYou, agentstate.ReasonReportBlocked, "", "", question, KindQuestion, false},
+		{"turn error", agentstate.NeedsYou, agentstate.ReasonHookError, "", "", nil, KindQuestion, false},
+		{"done report", agentstate.Done, agentstate.ReasonReportDone, "", "", nil, KindFinished, false},
+		{"turn ended", agentstate.Waiting, agentstate.ReasonHookTurnEnded, "", "", nil, KindFinished, false},
+		{"stuck", agentstate.Stuck, agentstate.ReasonNoProgress, "", "", nil, KindStuck, false},
+		{"fresh session", agentstate.Waiting, agentstate.ReasonHookSessionStart, "", "", nil, "", false},
+		{"pause without hooks", agentstate.Waiting, agentstate.ReasonQuiet, "", "", nil, "", false},
+		{"working", agentstate.Working, agentstate.ReasonHookTool, "Bash", "", nil, "", false},
+		{"offline", agentstate.Offline, agentstate.ReasonExited, "", "", nil, "", false},
 	}
 	for _, c := range cases {
-		it, ok := FromTerminal(Terminal{SessionID: "s1", State: c.state, Reason: c.reason, Tool: c.tool, Since: since, Screen: c.screen})
+		it, ok := FromTerminal(Terminal{SessionID: "s1", State: c.state, Reason: c.reason, Tool: c.tool, Dialog: c.dialog, Since: since, Screen: c.screen})
 		if c.kind == "" {
 			if ok {
 				t.Errorf("%s: in the inbox as %q, want it left out", c.name, it.Kind)

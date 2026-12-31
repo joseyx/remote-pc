@@ -163,17 +163,46 @@ func isDashedRule(t string) bool {
 	return strings.ContainsAny(t, "╌┄┈╍┅")
 }
 
+// maxStatusLines is how many rows an agent CLI draws under its input box at most: its status line
+// and its mode (Claude Code's "⏵⏵ auto mode on"), with room to spare.
+const maxStatusLines = 4
+
+// inputBox returns the row where an agent CLI's input box starts, or -1 when the screen ends in
+// none. Claude Code and Antigravity CLI draw it last: a rule, the line with the prompt mark ("> "
+// or "❯ ") and those its input wraps to, a closing rule, and only their status lines under it,
+// which are no rules. Both rules and the place matter: output can hold a rule and a quote ("> ")
+// anywhere.
+func inputBox(lines []string) int {
+	last := len(lines) - 1
+	for last >= 0 && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	end := last // the closing rule: the last rule, with at most the status lines under it
+	for end >= 0 && !isRule(strings.TrimSpace(lines[end])) {
+		end--
+	}
+	if end < 0 || last-end > maxStatusLines {
+		return -1
+	}
+	start := end - 1
+	for start >= 0 && !isRule(strings.TrimSpace(lines[start])) {
+		start--
+	}
+	if start < 0 {
+		return -1
+	}
+	if t := strings.TrimSpace(lines[start+1]); strings.HasPrefix(t, ">") || strings.HasPrefix(t, "❯") {
+		return start
+	}
+	return -1
+}
+
 // Tail returns the last n lines with text on a terminal screen, leaving out an agent CLI's input
-// box and the status lines under it (Claude Code and Antigravity CLI draw a "> " line between two
-// rules at the bottom), and the rules themselves.
+// box and the status lines under it (see inputBox), and the rules themselves.
 func Tail(lines []string, n int) []string {
 	end := len(lines)
-	for i := len(lines) - 1; i > 0; i-- {
-		t := strings.TrimSpace(lines[i])
-		if (strings.HasPrefix(t, ">") || strings.HasPrefix(t, "❯")) && isRule(strings.TrimSpace(lines[i-1])) {
-			end = i - 1
-			break
-		}
+	if box := inputBox(lines); box >= 0 {
+		end = box
 	}
 	var out []string
 	for i := end - 1; i >= 0 && len(out) < n; i-- {

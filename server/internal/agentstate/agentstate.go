@@ -59,6 +59,28 @@ const (
 	ReasonReportBlocked    = "report_blocked"     // the agent reported it needs the user (Result.Summary says why)
 )
 
+// Dialogs an agent can wait at, for ReasonHookPrompt (Result.Dialog).
+const (
+	DialogPermission = "permission" // it asks to run a tool
+	DialogQuestion   = "question"   // it asks the user something: with a question tool, or for an MCP server
+)
+
+// questionTools are the tools with which each agent CLI asks the user a question rather than for
+// permission to act.
+var questionTools = map[string]bool{
+	"AskUserQuestion": true, // Claude Code
+	"ask_question":    true, // Antigravity CLI
+}
+
+// dialog is the dialog of the prompt h waits at: a question when the CLI said so, or when the
+// pending tool is how the CLI asks; a permission otherwise.
+func dialog(h *Hook) string {
+	if h.Question || questionTools[h.Tool] {
+		return DialogQuestion
+	}
+	return DialogPermission
+}
+
 // Config holds the thresholds of the state model.
 type Config struct {
 	// WorkingWindow is how recent terminal output must be to count as working. A pending tool call
@@ -94,6 +116,9 @@ type Hook struct {
 	TurnStartedAt time.Time
 	// PromptAt is when the prompt of HookPrompt opened; when zero, UpdatedAt stands in.
 	PromptAt time.Time
+	// Question is set when the CLI said the prompt of HookPrompt asks the user a question, not for
+	// permission: Claude Code's elicitation dialog, an MCP server asking for input, names no tool.
+	Question bool
 	// Background is set when the turn ended (HookTurnEnded) with background tasks of the agent still
 	// running, such as a command agy moved to the background after its WaitMsBeforeAsync. agy 1.6.5
 	// sends PostToolUse for such a command when it finishes and then resumes on its own, so the agent
@@ -128,6 +153,7 @@ type Result struct {
 	State  string
 	Reason string
 	Tool   string // the tool in use, for ReasonHookTool, ReasonHookPrompt and ReasonNoProgress
+	Dialog string // DialogPermission or DialogQuestion, for ReasonHookPrompt
 	Detail string // the error text, for ReasonHookError
 	// Summary is the agent's own line from its report, while the report still describes its work.
 	Summary string
@@ -193,7 +219,7 @@ func compute(sig Signals, rep *Report, now time.Time, cfg Config) Result {
 				if sig.LastOutput.Sub(promptAt) > cfg.PromptSettle {
 					since = sig.LastOutput // answered, then silent again: waiting since the output stopped
 				}
-				return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Since: since}
+				return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Dialog: dialog(h), Since: since}
 			}
 			state = HookToolPending
 		}
@@ -206,7 +232,7 @@ func compute(sig Signals, rep *Report, now time.Time, cfg Config) Result {
 			if since.Before(h.UpdatedAt) {
 				since = h.UpdatedAt
 			}
-			return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Since: since}
+			return Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: h.Tool, Dialog: dialog(h), Since: since}
 		}
 		tool := ""
 		if state == HookToolPending {
