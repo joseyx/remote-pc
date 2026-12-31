@@ -123,6 +123,10 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 		}
 		r := agentstate.Compute(sig, now, agentstate.DefaultConfig)
 		since := s.agentTracker.Observe(in.ID, r, now)
+		in.Agent = agentRole(in)
+		if hasConv {
+			in.Agent = c.Agent
+		}
 		in.AgentState, in.StateReason, in.AgentTool, in.StateDetail = r.State, r.Reason, r.Tool, r.Detail
 		in.AgentSummary = r.Summary
 		in.StateSince = &since

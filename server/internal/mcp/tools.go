@@ -640,6 +640,8 @@ func ExecuteTool(name string, args map[string]interface{}) (string, error) {
 		return handleAppendNote(args)
 	case "report_status":
 		return handleReportStatus(args)
+	case "list_attention":
+		return handleListAttention(args)
 	default:
 		return "", fmt.Errorf("herramienta desconocida: %s", name)
 	}

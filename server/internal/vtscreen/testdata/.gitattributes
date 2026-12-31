@@ -1,0 +1,2 @@
+# Raw terminal output captured through ConPTY: keep its CRLF line endings as they are.
+*.bin binary

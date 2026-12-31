@@ -254,3 +254,26 @@ func TestAgentStatesFingerprint(t *testing.T) {
 		t.Fatal("only state, reason and tool count; since does not")
 	}
 }
+
+// The agent of a terminal is the CLI whose hook reports from inside it, whatever the terminal was
+// opened as: Claude Code started by hand in a plain shell, or in a restored agy terminal.
+func TestFillAgentStates_AgentIsTheCLIThatReports(t *testing.T) {
+	s := &Server{agents: newAgentStore(10), reports: newAgentReportStore(10), agentTracker: agentstate.NewTracker()}
+	now := time.Now()
+	created := now.Add(-time.Hour)
+	shell := agentTerm("shell-1", "b1", "shell", `C:\w\b1`, created)
+	restored := agentTerm("agy-1", "b2", "agy", `C:\w\b2`, created)
+	agy := agentTerm("agy-2", "b3", "agy", `C:\w\b3`, created)
+	s.agents.apply(agenthook.Event{Agent: "claude", Event: "UserPromptSubmit", ConversationID: "c1", SessionID: "shell-1", At: now.Add(-time.Minute)}, "b1")
+	s.agents.apply(agenthook.Event{Agent: "claude", Event: "UserPromptSubmit", ConversationID: "c2", SessionID: "agy-1", At: now.Add(-time.Minute)}, "b2")
+
+	s.fillAgentStates([]*session.SessionInfo{shell, restored, agy}, now, true)
+	for _, c := range []struct {
+		in   *session.SessionInfo
+		want string
+	}{{shell, "claude"}, {restored, "claude"}, {agy, "agy"}} {
+		if c.in.Agent != c.want {
+			t.Errorf("terminal %s (role %s): agent %q, want %q", c.in.ID, c.in.Role, c.in.Agent, c.want)
+		}
+	}
+}
