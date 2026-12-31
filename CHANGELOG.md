@@ -3,6 +3,15 @@
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.0.0-alpha.2] - 2026-12-30
+
+Corrección de la fase 1 de Orbit 2.0 (#119).
+
+### 🐛 Correcciones (Bug Fixes)
+- **Abrir un bubble ya no marca la terminal como trabajando** (#135, #136): al mostrar una terminal, el Cockpit y el teléfono ajustan su tamaño, y ConPTY repinta toda la pantalla aunque el tamaño no cambie. Orbit contaba ese repintado como salida del programa, así que una terminal quieta pasaba a "Trabajando · escribiendo en la terminal" al abrir su bubble, y sin hooks también descartaba el reporte "terminó" o devolvía a "trabajando" un agente que esperaba un permiso. Ahora el repintado que sigue a un cambio de tamaño no cuenta como actividad; la salida que llega después de una pausa, o la de un programa que escribe sin parar, sí cuenta.
+
+---
+
 ## [2.0.0-alpha.1] - 2026-12-30
 
 Primera versión preliminar de **Orbit 2.0**, la fase 1 del épico #123 ("Ver cada agente"): Orbit sabe qué hace cada agente de IA y lo muestra en el Cockpit y en el teléfono. Es una alpha: la fase cierra tras una semana de uso diario en Brif en la que los estados coincidan con lo que muestra la terminal (#119).

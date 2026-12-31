@@ -32,7 +32,7 @@ import (
 // release version; `go generate ./cmd/...` gives a development build the same resources.
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc --arch amd64
 
-var Version = "2.0.0-alpha.1"
+var Version = "2.0.0-alpha.2"
 
 func main() {
 	// Agent CLIs run `orbit hook` on every tool call: answer before any startup work (such as
