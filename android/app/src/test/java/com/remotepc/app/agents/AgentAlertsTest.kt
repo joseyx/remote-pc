@@ -12,13 +12,14 @@ class AgentAlertsTest {
         since: String = "2026-12-30T10:00:00-06:00",
         reason: String = "",
         tool: String = "",
+        dialog: String = "",
         detail: String = "",
         summary: String = "",
         id: String = "s1",
         role: String = "agy",
     ) = Session(
         id = id, name = "Antigravity (brif-fix)", cwd = "", command = "agy", pid = 1, isRunning = true,
-        role = role, agentState = state, stateSince = since, stateReason = reason, agentTool = tool,
+        role = role, agentState = state, stateSince = since, stateReason = reason, agentTool = tool, agentDialog = dialog,
         stateDetail = detail, agentSummary = summary,
     )
 
@@ -395,11 +396,15 @@ class AgentAlertsTest {
         fun text(kind: AlertKind, s: Session) = alertText(AgentAlert(kind, s))
         assertEquals(
             "Asks permission for run_command",
-            text(AlertKind.NEEDS_YOU, agent("needs_you", reason = "hook_prompt", tool = "run_command")),
+            text(AlertKind.NEEDS_YOU, agent("needs_you", reason = "hook_prompt", tool = "run_command", dialog = "permission")),
         )
         assertEquals(
             "Asked you a question",
-            text(AlertKind.NEEDS_YOU, agent("needs_you", reason = "hook_prompt", tool = "ask_question")),
+            text(AlertKind.NEEDS_YOU, agent("needs_you", reason = "hook_prompt", tool = "ask_question", dialog = "question")),
+        )
+        assertEquals(
+            "Asked you a question", // an MCP server asking: no tool
+            text(AlertKind.NEEDS_YOU, agent("needs_you", reason = "hook_prompt", dialog = "question")),
         )
         assertEquals(
             "Is waiting for your answer",

@@ -38,6 +38,10 @@ type AgentConversation struct {
 	// (a parallel tool finishing) move UpdatedAt; zero in the other states.
 	PromptAt  time.Time `json:"promptAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// PromptQuestion: the prompt of HookPrompt asks the user a question for an MCP server (Claude
+	// Code's elicitation dialog), not for permission. It names no tool, so only the event tells.
+	// False in the other states, like PromptAt.
+	PromptQuestion bool `json:"promptQuestion,omitempty"`
 	// SessionStarted: the conversation waits at a fresh prompt because the CLI started, resumed or
 	// cleared its session (Claude Code's SessionStart), not because a turn ended.
 	SessionStarted bool `json:"sessionStarted,omitempty"`
@@ -113,7 +117,7 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		c.HookState, c.PendingTool = agentstate.HookToolPending, ev.Tool
 		c.openCall(ev.ToolCallID)
 	case "PermissionRequest":
-		c.HookState, c.PendingTool, c.PromptAt = agentstate.HookPrompt, ev.Tool, ev.At
+		c.HookState, c.PendingTool, c.PromptAt, c.PromptQuestion = agentstate.HookPrompt, ev.Tool, ev.At, false
 	case "Notification":
 		// Claude Code: a permission prompt still open after about 6 s (the fallback for a missed
 		// PermissionRequest; an open prompt keeps its time), or an MCP server asking the user.
@@ -123,7 +127,7 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 				c.HookState, c.PromptAt = agentstate.HookPrompt, ev.At
 			}
 		case "elicitation_dialog":
-			c.HookState, c.PendingTool, c.PromptAt = agentstate.HookPrompt, "", ev.At
+			c.HookState, c.PendingTool, c.PromptAt, c.PromptQuestion = agentstate.HookPrompt, "", ev.At, true
 		}
 	case "PostToolUse", "PostToolUseFailure":
 		delete(c.openCalls, ev.ToolCallID)
@@ -148,7 +152,7 @@ func (st *agentStore) apply(ev agenthook.Event, bubbleID string) AgentConversati
 		c.SessionStarted = false // a turn is running now
 	}
 	if c.HookState != agentstate.HookPrompt {
-		c.PromptAt = time.Time{}
+		c.PromptAt, c.PromptQuestion = time.Time{}, false
 	}
 	if c.HookState == agentstate.HookTurnEnded {
 		c.openCalls, c.callsUntracked = nil, false // a turn that ended has no call left running

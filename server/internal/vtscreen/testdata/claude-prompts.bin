@@ -1,0 +1,93 @@
+[?2004hUse the Bash tool to run exactly this command and nothing else: node -e "setTimeout(()=>console.log(9),20000)"[?25l[24;1H> Use the Bash tool to run exactly this command and nothing else: node -e "setTimeout(()=>console.log(9),20000)"        
+[K
+✢ Wibbling…[K
+  ⎿  Tip: Name sessions with /rename to find them in /resume[K
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%
+  ⏸ manual mode on · esc to interrupt[30;3H[?25h]0;◐ Delayed Node console output[?25l[26;13H(running UserPromptSubmit hook · 0s)[30;3H[?25h[?25l[26;1H·[10C[K[30;3H[?25h[?25l[26;1H✢[30;3H[?25h[?25l[26;1H*[30;3H[?25h[?25l[26;1H✶[30;3H[?25h[?25l[26;1H✻[30;3H[?25h]0;◑ Delayed Node console output[?25l[26;1H✽[30;3H[?25h[?25l[26;13H(running PreToolUse hook · 1s)[30;3H[?25h[?25l[26;1H● Bash(node -e "setTimeout(()=>console.log(9),20000)")[27;6HWaiting…[K[29;1H✽ Wibbling… (running PreToolUse hook · 1s)[K
+  ⎿  Tip: Name sessions with /rename to find them in /resume
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> [K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%[36C
+  ⏸ manual mode on · esc to interrupt[83C
+[30;3H[?25h[?25l[26;1H────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command[K
+ Print 9 after a 20-second delay
+[K
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ node -e "setTimeout(()=>console.log(9),20000)"[K
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+[K
+ Do you want to proceed?[K[96C
+ > 1. Yes[111C
+   2. Yes, and don’t ask again for: node *[78C
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you[44C
+   4. No[112C
+[120C
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel[54C
+[120C]0;✳ Delayed Node console output[?2004h]0;◑ Delayed Node console output[17;6HRunn[19;1H✽ Wibbling… (1s · ↓ 102 tokens)[K
+  ⎿  Tip: Name sessions with /rename to find them in /resume
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> [K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%[K
+  ⏸ manual mode on · esc to interrupt
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[23;3H[?25h[?25l[16;1H [19;1H✻[23;3H[?25h[?25l[19;1H✶[23;3H[?25h[?25l[19;1H*[23;3H[?25h[?25l[19;1H✢[12C2[23;3H[?25h[?25l[19;1H·[23;3H[?25h[?25l[16;1H●[23;3H[?25h]0;◐ Delayed Node console output[?25l[19;1H✢[23;3H[?25h[?25l[19;1H*[23;3H[?25h[?25l[16;1H [23;3H[?25h[?25l[19;1H✶[23;3H[?25h[?25l[19;1H✻[12C3[23;3H[?25h[?25l[19;1H✽[23;3H[?25h]0;◑ Delayed Node console output[?25l[16;1H●[23;3H[?25h[?25l[19;1H✻[23;3H[?25h[?25l[19;1H✶[23;3H[?25h[?25l[19;1H*[23;3H[?25h[?25l[19;1H✢[12C4[23;3H[?25h[?25l[16;1H [23;3H[?25h[?25l[19;1H·[23;3H[?25h]0;◐ Delayed Node console output[?25l[18;6H(ctrl+b to run in background)
+[K
+· Wibbling… (4s · ↓ 102 tokens)[K
+  ⎿  Tip: Name sessions with /rename to find them in /resume
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> [K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%
+  ⏸ manual mode on · esc to interrupt[K[24;3H[?25h[?25l[17;15H(3s)[24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H✻[12C5[24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H✽[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[17;16H4[24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[16;1H●[20;1H*[24;3H[?25h[?25l[20;1H✢[12C6[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H·[24;3H[?25h[?25l[17;16H5[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H✻[12C7[24;3H[?25h]0;◑ Delayed Node console output[?25l[16;1H●[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[17;16H6[24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H*[12C8[24;3H[?25h[?25l[20;1H✢[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H·[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[17;16H7[24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✶[12C9[24;3H[?25h[?25l[16;1H [24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[17;16H8[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H*[12C10s · ↓ 102 tokens)[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H✢[24;3H[?25h[?25l[16;1H [20;1H·[24;3H[?25h[?25l[17;16H9[24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✶[13C1[24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[17;16H10s)[24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✶[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H*[13C2[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[20;1H·[24;3H[?25h[?25l[17;17H1[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[20;1H*[24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H✶[13C3[24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[17;17H2[24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[16;1H [24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H*[24;3H[?25h[?25l[20;15H4[24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[20;1H·[24;3H[?25h[?25l[17;17H3[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H✢[24;3H[?25h[?25l[20;1H*[24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H✶[24;3H[?25h[?25l[20;15H5[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H✻[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[17;17H4[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H✻[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H✶[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✢[13C6[24;3H[?25h[?25l[20;1H·[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[17;17H5[24;3H[?25h[?25l[20;1H✢[24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H*[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H✻[13C7[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[17;17H6[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H✻[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H✶[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✢[13C8[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[20;1H·[24;3H[?25h[?25l[17;17H7[24;3H[?25h[?25l[20;1H✢[24;3H[?25h]0;◑ Delayed Node console output[?25l[16;1H [24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H✻[13C9[24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[16;1H●[24;3H[?25h[?25l[17;17H8[24;3H[?25h[?25l[20;1H✻[24;3H[?25h]0;◐ Delayed Node console output[?25l[20;1H✶[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✢[12C20[24;3H[?25h[?25l[20;1H·[24;3H[?25h[?25l[17;17H9[24;3H[?25h[?25l[16;1H●[24;3H[?25h]0;◑ Delayed Node console output[?25l[20;1H✢[24;3H[?25h[?25l[20;1H*[24;3H[?25h[?25l[20;1H✶[24;3H[?25h[?25l[20;1H✻[13C1[24;3H[?25h[?25l[16;1H [24;3H[?25h[?25l[20;1H✽[24;3H[?25h[?25l[17;16H20[24;3H[?25h[?25l[18;1H[K
+✽ Wibbling… (running PostToolUse hook · 21s · ↓ 102 tokens)
+  ⎿  Tip: Name sessions with /rename to find them in /resume
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> [K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%[K
+  ⏸ manual mode on · esc to interrupt[K
+[K
+[K[23;3H[?25h]0;◐ Delayed Node console output[?25l[16;1H●[17;6HWait[4C[K[19;14H21s · ↓ 102 tokens)[K[23;3H[?25h[?25l[17;6H9[K[23;3H[?25h[?25l[19;1H✻[23;3H[?25h[?25l[19;1H✶[23;3H[?25h[?25l[19;1H*[13C2[23;3H[?25h[?25l[19;1H✢[23;3H[?25h[?25l[19;1H·[23;3H[?25h]0;◑ Delayed Node console output[?25l[19;1H● The command ran and printed 9 after its 20-second delay. I ran it exactly as you wrote it, so the delay stayed in.
+[K
+· Wibbling… (running Stop hook · 22s · ↓ 102 tokens)
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> [K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%
+  ⏸ manual mode on · esc to interrupt[K[24;3H[?25h[?25l[21;1H✻ Baked for 22s · done 1:34 PM[K[27;19H[K[24;3H[?25h]0;✳ Delayed Node console output[?2004hUse the AskUserQuestion tool to ask me one question: tea or coffee? Then stop.[?25l[23;1H> Use the AskUserQuestion tool to ask me one question: tea or coffee? Then stop.[K
+[K
+* Fluttering…[K
+  ⎿  Tip: Use /color and /rename to tell your sessions apart[K
+[K
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Delayed Node console output] claudetest/repo (master) [Opus 5.6] [█░░░░░░░░░] 11%
+  ⏸ manual mode on · esc to interrupt[29;3H[?25h]0;◑ Delayed Node console output[?25l[25;15H(running UserPromptSubmit hook · 0s)[29;3H[?25h[?25l[25;14H[K[29;3H[?25h[?25l[25;1H✶[29;3H[?25h[?25l[25;1H✻[29;3H[?25h[?25l[25;1H✽[29;3H[?25h[?25l[25;1H✻[29;3H[?25h]0;◐ Delayed Node console output[?25l[25;1H✶[29;3H[?25h[?25l[25;1H*[29;3H[?25h[?25l[25;1H✢[29;3H[?25h[?25l[25;1H·[29;3H[?25h[?25l[25;15H(1s · ↓ 2 tokens)[29;3H[?25h[?25l[25;16Hrunning PreToolUse hook · 1s · ↓ 2 tokens)[29;3H[?25h[?25l[25;1H────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Drink[K[28;1H  Tea or coffee?[K
+  > 1. Tea
+       You prefer tea.[K
+    2. Coffee[K
+       You prefer coffee.[K
+    3. Type something else[K[94C
+
+  ↑/↓ to navigate · enter to select · esc to cancel[69C
+[120C]0;✳ Delayed Node console output

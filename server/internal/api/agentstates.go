@@ -111,6 +111,7 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 				Error:         c.LastError,
 				TurnStartedAt: c.TurnStartedAt,
 				PromptAt:      c.PromptAt,
+				Question:      c.PromptQuestion,
 				UpdatedAt:     c.UpdatedAt,
 				// agy says at Stop whether background tasks it started still run.
 				Background: c.HookState == agentstate.HookTurnEnded && c.FullyIdle != nil && !*c.FullyIdle,
@@ -123,7 +124,12 @@ func (s *Server) fillAgentStates(infos []*session.SessionInfo, now time.Time, pr
 		}
 		r := agentstate.Compute(sig, now, agentstate.DefaultConfig)
 		since := s.agentTracker.Observe(in.ID, r, now)
+		in.Agent = agentRole(in)
+		if hasConv {
+			in.Agent = c.Agent
+		}
 		in.AgentState, in.StateReason, in.AgentTool, in.StateDetail = r.State, r.Reason, r.Tool, r.Detail
+		in.AgentDialog = r.Dialog
 		in.AgentSummary = r.Summary
 		in.StateSince = &since
 	}
@@ -185,7 +191,7 @@ func (s *Server) stopAgentStateWatcher() {
 	<-w.done
 }
 
-// agentStatesFingerprint changes whenever a terminal's state, reason, tool or summary does.
+// agentStatesFingerprint changes whenever a terminal's state, reason, tool, dialog or summary does.
 func agentStatesFingerprint(infos []*session.SessionInfo) string {
 	var b strings.Builder
 	for _, in := range infos {
@@ -199,6 +205,8 @@ func agentStatesFingerprint(infos []*session.SessionInfo) string {
 		b.WriteString(in.StateReason)
 		b.WriteByte(':')
 		b.WriteString(in.AgentTool)
+		b.WriteByte(':')
+		b.WriteString(in.AgentDialog)
 		b.WriteByte(':')
 		b.WriteString(in.AgentSummary)
 		b.WriteByte('|')

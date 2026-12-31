@@ -90,22 +90,22 @@ func TestCompute(t *testing.T) {
 		{
 			name: "a tool call over a silent terminal waits on a prompt since the output stopped",
 			sig:  Signals{Running: true, LastOutput: now.Add(-5 * time.Second), Hook: &Hook{State: HookToolPending, Tool: "run_command", TurnStartedAt: turn, UpdatedAt: now.Add(-6 * time.Second)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Since: now.Add(-5 * time.Second)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Dialog: DialogPermission, Since: now.Add(-5 * time.Second)},
 		},
 		{
 			name: "a prompt never shown after the tool started counts from the tool call",
 			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookToolPending, Tool: "read_file", UpdatedAt: now.Add(-30 * time.Second)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "read_file", Since: now.Add(-30 * time.Second)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "read_file", Dialog: DialogPermission, Since: now.Add(-30 * time.Second)},
 		},
 		{
 			name: "a prompt left unanswered past StuckAfter still needs you",
 			sig:  Signals{Running: true, LastOutput: now.Add(-cfg.StuckAfter - time.Minute), Hook: &Hook{State: HookToolPending, Tool: "run_command", UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Since: now.Add(-cfg.StuckAfter - time.Minute)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "run_command", Dialog: DialogPermission, Since: now.Add(-cfg.StuckAfter - time.Minute)},
 		},
 		{
 			name: "a prompt the CLI reports needs you at once, even over a writing terminal",
 			sig:  Signals{Running: true, LastOutput: now, Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, UpdatedAt: now.Add(-2 * time.Second)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-2 * time.Second)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Dialog: DialogPermission, Since: now.Add(-2 * time.Second)},
 		},
 		{
 			name: "output resumed well after a reported prompt means it was answered: the tool runs",
@@ -115,7 +115,7 @@ func TestCompute(t *testing.T) {
 		{
 			name: "an answered prompt whose terminal goes silent again needs you",
 			sig:  Signals{Running: true, LastOutput: now.Add(-5 * time.Second), Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, UpdatedAt: now.Add(-20 * time.Second)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-5 * time.Second)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Dialog: DialogPermission, Since: now.Add(-5 * time.Second)},
 		},
 		{
 			name: "an answered prompt still counts as stuck after StuckAfter without events",
@@ -125,7 +125,7 @@ func TestCompute(t *testing.T) {
 		{
 			name: "a prompt counts from when it opened, not from a later event of a parallel tool",
 			sig:  Signals{Running: true, Hook: &Hook{State: HookPrompt, Tool: "Bash", PromptAt: now.Add(-30 * time.Second), UpdatedAt: now.Add(-5 * time.Second)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-30 * time.Second)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Dialog: DialogPermission, Since: now.Add(-30 * time.Second)},
 		},
 		{
 			name: "output long after the prompt opened answers it, even right after a parallel tool's event",
@@ -135,7 +135,7 @@ func TestCompute(t *testing.T) {
 		{
 			name: "a reported prompt left past StuckAfter still needs you",
 			sig:  Signals{Running: true, Hook: &Hook{State: HookPrompt, Tool: "Bash", UpdatedAt: now.Add(-cfg.StuckAfter - time.Minute)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Since: now.Add(-cfg.StuckAfter - time.Minute)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Dialog: DialogPermission, Since: now.Add(-cfg.StuckAfter - time.Minute)},
 		},
 		{
 			name: "a tool call with no output yet is not a prompt",
@@ -213,7 +213,7 @@ func TestCompute(t *testing.T) {
 			name: "a prompt wins over a done report",
 			sig: Signals{Running: true, Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-time.Minute)},
 				Hook: &Hook{State: HookPrompt, Tool: "Bash", TurnStartedAt: turn, PromptAt: now.Add(-10 * time.Second), UpdatedAt: now.Add(-10 * time.Second)}},
-			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Summary: "listo", Since: now.Add(-10 * time.Second)},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "Bash", Dialog: DialogPermission, Summary: "listo", Since: now.Add(-10 * time.Second)},
 		},
 		{
 			name: "a report from an earlier turn no longer counts",
@@ -247,6 +247,26 @@ func TestCompute(t *testing.T) {
 			name: "no hook: a terminal that kept writing long after the report moved on",
 			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Report: &Report{State: ReportDone, Summary: "listo", At: now.Add(-time.Minute - cfg.ReportOutputGrace - time.Second)}},
 			want: Result{State: Waiting, Reason: ReasonQuiet, Since: now.Add(-time.Minute + cfg.WorkingWindow)},
+		},
+		{
+			name: "a prompt the CLI says is a question, with no tool (an MCP server asking)",
+			sig:  Signals{Running: true, LastOutput: now.Add(-10 * time.Second), Hook: &Hook{State: HookPrompt, Question: true, PromptAt: now.Add(-5 * time.Second), UpdatedAt: now.Add(-5 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Dialog: DialogQuestion, Since: now.Add(-5 * time.Second)},
+		},
+		{
+			name: "a permission prompt that names no tool",
+			sig:  Signals{Running: true, LastOutput: now.Add(-10 * time.Second), Hook: &Hook{State: HookPrompt, PromptAt: now.Add(-5 * time.Second), UpdatedAt: now.Add(-5 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Dialog: DialogPermission, Since: now.Add(-5 * time.Second)},
+		},
+		{
+			name: "Claude Code's question tool at its dialog",
+			sig:  Signals{Running: true, LastOutput: now.Add(-10 * time.Second), Hook: &Hook{State: HookPrompt, Tool: "AskUserQuestion", PromptAt: now.Add(-5 * time.Second), UpdatedAt: now.Add(-5 * time.Second)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "AskUserQuestion", Dialog: DialogQuestion, Since: now.Add(-5 * time.Second)},
+		},
+		{
+			name: "agy's question tool over a silent terminal",
+			sig:  Signals{Running: true, LastOutput: now.Add(-time.Minute), Hook: &Hook{State: HookToolPending, Tool: "ask_question", TurnStartedAt: turn, UpdatedAt: now.Add(-2 * time.Minute)}},
+			want: Result{State: NeedsYou, Reason: ReasonHookPrompt, Tool: "ask_question", Dialog: DialogQuestion, Since: now.Add(-time.Minute)},
 		},
 		{
 			name: "an exited terminal drops its report",

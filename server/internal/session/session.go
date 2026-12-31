@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"orbit/internal/config"
 	"orbit/internal/pty"
+	"orbit/internal/vtscreen"
 )
 
 const (
@@ -61,13 +62,17 @@ type SessionInfo struct {
 	LastOutputAt  *time.Time `json:"lastOutputAt,omitempty"`
 	ActivityState string     `json:"activityState"` // "working", "idle", "exited"
 
-	// Agent state (Orbit 2.0), filled in by the API for agent terminals only: one of the
-	// agentstate states, since when, the signal that decided it, the tool in use, the error a
-	// turn ended with and the agent's own summary from report_status, while it counts.
+	// Agent state (Orbit 2.0), filled in by the API for agent terminals only: the agent CLI (the
+	// terminal's role, or the CLI whose hook reports from inside it), one of the agentstate states,
+	// since when, the signal that decided it, the tool in use, the dialog it waits at (permission or
+	// question), the error a turn ended with and the agent's own summary from report_status, while
+	// it counts.
+	Agent        string     `json:"agent,omitempty"`
 	AgentState   string     `json:"agentState,omitempty"`
 	StateSince   *time.Time `json:"stateSince,omitempty"`
 	StateReason  string     `json:"stateReason,omitempty"`
 	AgentTool    string     `json:"agentTool,omitempty"`
+	AgentDialog  string     `json:"agentDialog,omitempty"`
 	StateDetail  string     `json:"stateDetail,omitempty"`
 	AgentSummary string     `json:"agentSummary,omitempty"`
 }
@@ -116,6 +121,11 @@ type Session struct {
 	resizedAt      time.Time // the last resize, guarded by mu (see resizeEcho)
 	resizeRunFrom  time.Time // the first resize of the run resizedAt belongs to
 	echoAt         time.Time // the last output taken as the repaint, or resizedAt before any
+
+	screenMu sync.Mutex       // guards screen; taken before mu, never while mu is held
+	screen   *vtscreen.Screen // what the terminal shows (see screen.go); nil until its first output
+
+	resizeMu sync.Mutex // serializes Resize, so the size recorded, the screen's and the PTY's are one call's; taken before screenMu and mu
 }
 
 // ringBuffer stores recent terminal history up to maxSize, plus the terminal modes set by all
@@ -706,6 +716,7 @@ func (m *Manager) RestoreSessions() error {
 					}
 
 					m.sessions[s.ID] = s
+					s.seedScreen()
 					go s.readLoop()
 					go s.waitLoop()
 					restoredCount++
@@ -769,6 +780,7 @@ func (m *Manager) RestoreSessions() error {
 		}
 
 		m.sessions[s.ID] = s
+		s.seedScreen()
 		go s.readLoop()
 		go s.waitLoop()
 		restoredCount++
@@ -791,6 +803,7 @@ func (s *Session) readLoop() {
 
 			// Append to history buffer
 			s.buffer.Write(data)
+			s.writeScreen(data)
 			if now := time.Now(); !s.resizeEcho(now) {
 				s.markOutput(now)
 			}
@@ -853,9 +866,14 @@ func (s *Session) WriteInput(data []byte) error {
 	return err
 }
 
-// Resize records the new terminal size and applies it to the PTY, without holding the session
-// lock across the PTY call (see WriteInput).
+// Resize records the new terminal size and applies it to the screen and the PTY. Each client
+// resizes the terminal it shows, so two calls can come at once: resizeMu makes each whole, or one
+// call could size the screen and the other the PTY last, and the screen would draw the PTY's
+// output at the wrong size until the next resize. Neither mu nor screenMu is held across the PTY
+// call (see WriteInput): the read loop takes screenMu to draw the repaint the resize causes.
 func (s *Session) Resize(cols, rows uint16) error {
+	s.resizeMu.Lock()
+	defer s.resizeMu.Unlock()
 	s.mu.Lock()
 	s.Cols = cols
 	s.Rows = rows
@@ -868,6 +886,7 @@ func (s *Session) Resize(cols, rows uint16) error {
 	if !running {
 		return errors.New("session is not running")
 	}
+	s.resizeScreen(cols, rows)
 	return s.pty.Resize(cols, rows)
 }
 

@@ -152,6 +152,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/agents", s.withAuth(s.handleListAgents))
 	mux.HandleFunc("POST /api/agents/hook-events", s.withAuth(s.handleAgentHookEvent))
 	mux.HandleFunc("POST /api/agents/reports", s.withAuth(s.handleAgentReport))
+	mux.HandleFunc("GET /api/attention", s.withAuth(s.handleAttention))
 
 	// VPN Controls
 	mux.HandleFunc("GET /api/vpn/status", s.withAuth(s.handleVPNStatus))
